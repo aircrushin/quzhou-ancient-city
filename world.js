@@ -579,7 +579,7 @@
 
     const mat = (color, extra) => new T.MeshStandardMaterial({ color, roughness: .86, envMapIntensity: .32, ...extra });
     const palette = (colors, extra) => colors.map(color => mat(color, extra));
-    const asphalt = mat('#32373e', { roughness: .84, envMapIntensity: .36 });
+    const asphalt = mat('#32373e', { roughness: .92, envMapIntensity: .18 });
     const roadMark = mat('#d8d5c9', { roughness: .90, envMapIntensity: .26 });
     const roadGold = mat('#d6ae52', { roughness: .88, envMapIntensity: .28 });
     const seams = mat('#3f484b');
@@ -673,19 +673,22 @@
               'float aggregate = dot(detailCol,vec3(.21,.72,.07));',
               'float macroVar = tideNoise(surface*.055)*.62 + tideNoise(surface*.17)*.38;',
               isAsphalt
-                ? 'diffuseColor.rgb = mix(diffuseColor.rgb * mix(.68,1.34,smoothstep(.03,.34,aggregate)), detailCol * 1.18, .42) * (.86 + .28*macroVar);'
-                : 'vec2 tileF = abs(fract(surface*.85) - .5); float joint = smoothstep(.465, .495, max(tileF.x, tileF.y)); diffuseColor.rgb = mix(diffuseColor.rgb * mix(.70,1.30,smoothstep(.06,.56,aggregate)), detailCol * .96, .50) * (.86 + .26*macroVar) * (1.0 - joint*.26*detailFade);',
+                ? 'float wearBand = tideNoise(surface * .11 + vec2(2.3, -1.7)); diffuseColor.rgb = mix(diffuseColor.rgb * mix(.66,1.34,smoothstep(.03,.34,aggregate)), detailCol * 1.16, .44) * (.84 + .26*macroVar) * (.94 + .12*wearBand);'
+                : 'vec2 tileCoord = surface * vec2(.62, 1.05); float rowShift = mod(floor(tileCoord.y), 2.0) * .5; vec2 staggered = vec2(tileCoord.x + rowShift, tileCoord.y); vec2 tileId = floor(staggered); vec2 tileF = abs(fract(staggered) - .5); float stoneTone = saltNoise(tileId); float stoneWarm = saltNoise(tileId + vec2(17.3, 41.7)); float joint = smoothstep(.458, .492, max(tileF.x, tileF.y)); float edgeChip = smoothstep(.43, .475, max(tileF.x, tileF.y)) * .10 * detailFade; vec3 stoneTint = mix(vec3(.95, .96, .99), vec3(1.04, 1.01, .97), stoneWarm) * (.90 + .15 * stoneTone); float plazaMoss = smoothstep(.62, .92, macroVar) * joint * .32; vec3 slabCol = mix(diffuseColor.rgb * mix(.72,1.24,smoothstep(.06,.56,aggregate)), detailCol * .96, .52) * stoneTint * (.88 + .20*macroVar) * (1.0 - joint*.30*detailFade - edgeChip); diffuseColor.rgb = mix(slabCol, vec3(.24, .30, .21), plazaMoss);',
             ].join('\n') : '',
             'float pooled = baixiDetail>.5 ? tideNoise(surface*vec2(.20,.39))*.66+tideNoise(surface*.82)*.26+tideNoise(surface*3.1)*.08 : mix(stain,.52,.10);',
-            'float puddle = baixiWet*smoothstep(.43,.76,pooled)*pow(face.y,4.0);',
+            'float rainWet = smoothstep(.30,.85,baixiWet);',
+            'float puddle = rainWet*smoothstep(.48,.78,pooled)*pow(face.y,4.0);',
             'float contact = texture2D(streetShade,(surface-vec2(' + shadeOrigin.toFixed(1) + '))/' + shadeSpan.toFixed(1) + ').r;',
             'diffuseColor.rgb *= mix(contact,1.0,smoothstep(.35,3.2,vBaixiPosition.y));',
-            'diffuseColor.rgb *= (1.0 + pores)*(1.0-puddle*' + (isAsphalt ? '.36' : '.20') + ');',
+            'diffuseColor.rgb *= (1.0 + pores)*(1.0-puddle*' + (isAsphalt ? '.38' : '.22') + ');',
           ].join('\n')).replace('#include <roughnessmap_fragment>', [
             '#include <roughnessmap_fragment>',
             isAsphalt
-              ? 'roughnessFactor = clamp(roughnessFactor * (.84 + .30*stain) * (1.0 - puddle*.82), .06, .96);'
-              : 'roughnessFactor = clamp(roughnessFactor * (.88 + .24*stain) * (1.0 - puddle*.46), .18, .98);',
+              ? 'roughnessFactor = clamp(roughnessFactor * (.90 + .16*stain) * (1.0 - puddle*.66), .18, .98);'
+              : pattern === 'pavement'
+                ? 'float stoneRough = .88 + .13 * saltNoise(floor(vec2(surface.x * .62 + mod(floor(surface.y * 1.05), 2.0) * .5, surface.y * 1.05)) + vec2(7.1, 13.7)); float dryMin = mix(.66, .20, puddle); roughnessFactor = clamp(roughnessFactor * stoneRough * (.94 + .12*stain) * (1.0 - puddle*.56), dryMin, .98);'
+                : 'roughnessFactor = clamp(roughnessFactor * (.90 + .20*stain) * (1.0 - puddle*.44), .24, .98);',
           ].join('\n')).replace('#include <normal_fragment_maps>', [
             '#include <normal_fragment_maps>',
             detail ? [
@@ -720,17 +723,17 @@
               'float shine = pow(max(0.,dot(reflect(-baixiSun,glintNormal),eye)),18.);',
               'float ripple = baixiDetail>.5 ? sin(length(fract(surface*1.77)-.5)*35.0-baixiTime*11.0) : 0.0;',
               'float brine = angle*(.14+stain*.34)+.95*shine;',
-              'totalEmissiveRadiance += baixiSunColor*puddle*brine*.26*(1.+ripple*.11*baixiRain*detailFade);',
+              'totalEmissiveRadiance += baixiSunColor*puddle*brine*.14*(1.+ripple*.11*baixiRain*detailFade);',
               'if(mirrorStrength>.01){',
               '  vec4 reflected = mirrorProject*vec4(vBaixiPosition,1.);',
               '  vec2 at = reflected.xy/max(.01,reflected.w);',
               '  float edgeFade = smoothstep(.012,.109,min(min(at.x,at.y),1.0-max(at.x,at.y)))*step(.02,reflected.w);',
               '  float wash = tideNoise(surface*.58+vec2(.8,4.9));',
               '  vec2 perturb = vec2(stain-.5,wash-.5) * (.007+baixiRain*.008) + vec2(ripple,-ripple)*baixiRain*.0014*detailFade;',
-              '  float mirrorPuddle = smoothstep(.53,.74,pooled);',
-              '  float blurBias = 1.65*(1.-mirrorPuddle)+baixiRain*.58;',
+              '  float mirrorPuddle = smoothstep(.54,.78,pooled);',
+              '  float blurBias = 2.0*(1.-mirrorPuddle)+.65+baixiRain*.55;',
               '  vec3 reflectedLight = texture2D(roadMirror,clamp(at+perturb,.001,.999),blurBias).rgb;',
-              '  float glaze = (.26+.74*angle)*baixiWet*mirrorStrength*edgeFade*(.065+.62*mirrorPuddle);',
+              '  float glaze = (.10+.50*angle)*rainWet*mirrorStrength*edgeFade*(.025+.26*mirrorPuddle);',
               '  totalEmissiveRadiance += reflectedLight*glaze*vec3(.92,.98,1.0);',
               '} else if(ssrK>.01 && ssrReady>.5){',
               '  vec3 sN = normalize(vec3((stain-.5)*.10,1.,(pooled-.5)*.07));',
@@ -751,14 +754,14 @@
               '    if(df<-.35){ vec3 g = min(max(texture2D(ssrColor,suv,1.).rgb-vec3(.92),0.),vec3(.85)); float w = 1./(1.+float(i)*.12); sGlow += g*w; sW += w; }',
               '  }',
               '  vec2 se = min(suv,1.-suv); sFade *= smoothstep(0.,.05,se.x)*smoothstep(0.,.05,se.y);',
-              '  float roughBias = 1.15+(1.-puddle)*1.55;',
-              '  vec3 sCol = sHit*texture2D(ssrColor,suv,roughBias).rgb*sFade + sGlow/max(sW,1.)*.65;',
-              '  float sF = mix(.1,.74,pow(1.-sCos,2.05));',
-              '  sF *= mix(.34,1.,smoothstep(.38,.74,pooled));',
-              '  totalEmissiveRadiance += min(sCol,vec3(1.7))*sF*ssrK;',
+              '  float roughBias = 1.95+(1.-puddle)*1.95+baixiRain*.45;',
+              '  vec3 sCol = sHit*texture2D(ssrColor,suv,roughBias).rgb*sFade + sGlow/max(sW,1.)*.18;',
+              '  float sF = mix(.02,.32,pow(1.-sCos,3.8));',
+              '  sF *= mix(.06,.82,smoothstep(.48,.78,pooled))*rainWet;',
+              '  totalEmissiveRadiance += min(sCol,vec3(.95))*sF*ssrK;',
               '} else {',
               '  vec3 skyGlaze = mix(roadHorizon,roadSky,clamp(.33+eye.y*.48+(1.-pooled)*.12,0.,1.));',
-              '  totalEmissiveRadiance += skyGlaze * angle * (.028*baixiWet+.30*puddle);',
+              '  totalEmissiveRadiance += skyGlaze * angle * (.012*baixiWet+.15*puddle);',
               '}',
             ].join('\n') : '',
           ].join('\n')),
@@ -1033,26 +1036,50 @@
       const id = label + ':' + detail + ':' + color;
       if (signMaterials.has(id)) return signMaterials.get(id);
       const canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 128;
+      canvas.width = 1024;
+      canvas.height = 256;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#162a3a';
-      ctx.fillRect(0, 0, 512, 128);
+      const bg = ctx.createLinearGradient(0, 0, 0, 256);
+      bg.addColorStop(0, '#132230');
+      bg.addColorStop(0.5, '#192b3a');
+      bg.addColorStop(1, '#0e1a24');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 1024, 256);
+      // Subtle horizontal antique lacquer wood grain
+      ctx.fillStyle = 'rgba(255, 240, 210, 0.028)';
+      for (let y = 6; y < 252; y += 7) ctx.fillRect(14, y, 996, 2);
+      // Outer antique wood frame & gilded double fillet border
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(12, 12, 1000, 232);
+      ctx.strokeStyle = 'rgba(255, 224, 156, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(24, 24, 976, 208);
+      // Classical corner fret accents
       ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 9, 128);
-      ctx.fillRect(510, 0, 2, 128);
+      for (const [cx, cy] of [[18, 18], [986, 18], [18, 218], [986, 218]]) {
+        ctx.fillRect(cx, cy, 20, 4);
+        ctx.fillRect(cx, cy, 4, 20);
+      }
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 51px "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif';
-      ctx.fillText(label, 260, 47, 460);
-      ctx.font = 'bold 19px monospace';
-      ctx.fillStyle = '#d6e5d9';
-      ctx.fillText(detail, 260, 96, 450);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 4;
+      ctx.fillStyle = color;
+      ctx.font = '900 102px "KaiTi", "STKaiti", "Microsoft YaHei UI", "Noto Sans CJK SC", serif';
+      ctx.fillText(label, 512, 100, 910);
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 2;
+      ctx.font = '600 32px "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = '#dce8de';
+      ctx.fillText(detail, 512, 194, 880);
       const texture = new T.CanvasTexture(canvas);
       texture.colorSpace = T.SRGBColorSpace;
-      texture.anisotropy = 4;
-      const material = new T.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#e0e5ff', emissiveIntensity: .38, roughness: .75 });
-      nightMaterials.push([material, 1.8]);
+      texture.anisotropy = 16;
+      const material = new T.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#f5dca8', emissiveIntensity: .22, roughness: .48, metalness: .14 });
+      nightMaterials.push([material, .92]);
       signMaterials.set(id, material);
       return material;
     }
@@ -3000,10 +3027,10 @@
     const hemi = new T.HemisphereLight('#d8ecff', '#c6baa4', 1.56);
     const sun = new T.DirectionalLight('#fff3db', 2.82);
     sun.shadow.mapSize.set(1536, 1536);
-    Object.assign(sun.shadow.camera, { left: -76, right: 76, top: 76, bottom: -76, near: 80, far: 370 });
+    Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 80, far: 370 });
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.normalBias = .034;
-    sun.shadow.bias = -.00016;
+    sun.shadow.normalBias = .028;
+    sun.shadow.bias = -.00014;
     sun.shadow.autoUpdate = false;
     const lamps = [new T.PointLight('#fff2ce', 0, 22, 2), new T.PointLight('#b9fffb', 0, 22, 2)];
     const headlights = new T.SpotLight('#ffefcf', 0, 46, Math.PI * .19, .71, 2);
@@ -3033,10 +3060,10 @@
         sun.shadow.map?.dispose();
         sun.shadow.map = null;
         sun.shadow.mapSize.set(shadowSize, shadowSize);
-        const half = shadowSize >= 3072 ? 66 : 76;
+        const half = shadowSize >= 3072 ? 52 : 62;
         Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half });
         sun.shadow.camera.updateProjectionMatrix();
-        sun.shadow.normalBias = shadowSize >= 3072 ? .026 : .045;
+        sun.shadow.normalBias = shadowSize >= 3072 ? .021 : .035;
         sun.shadow.needsUpdate = true;
       }
       if (!center) {
@@ -3073,8 +3100,9 @@
           : (practicals > .12 ? 12 + practicals * 155 : 0);
       }
       if (!sun.castShadow) return;
-      const cx = Math.round(center.x / 21) * 21;
-      const cz = Math.round(center.z / 21) * 21;
+      const snap = shadowSize >= 3072 ? 8 : 12;
+      const cx = Math.round(center.x / snap) * snap;
+      const cz = Math.round(center.z / snap) * snap;
       const fast = shadowSize >= 1400;
       const refresh = night > .82 ? .46 : fast ? .17 : .32;
       const approach = Math.hypot(sampledFocus.x - center.x, sampledFocus.z - center.z) > (fast ? (vehicle ? 1.65 : .85) : 4.2);
@@ -3207,7 +3235,8 @@
         slGlowGeo.attributes.position.needsUpdate = true;
       }
       lampPool.opacity = practicals * .48;
-      reflectedLamp.opacity = practicals * moisture * .52;
+      const roadRainWet = clamp((moisture - .34) / .58, 0, 1);
+      reflectedLamp.opacity = practicals * roadRainWet * .20;
       for (const [material, intensity] of nightMaterials) material.emissiveIntensity = .04 + practicals * intensity;
       return night;
     }

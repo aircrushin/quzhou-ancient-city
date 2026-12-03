@@ -441,6 +441,51 @@
       audio.note();
     }
 
+    function dispatchCustom(pickupLm, dropoffLm, storyNote = '') {
+      if (!taxi.active || !pickupLm || !dropoffLm || pickupLm.id === dropoffLm.id) return null;
+      const nearA = Y?.nearestRoad ? Y.nearestRoad(pickupLm.navX ?? pickupLm.x, pickupLm.navZ ?? pickupLm.z) : null;
+      const nearB = Y?.nearestRoad ? Y.nearestRoad(dropoffLm.navX ?? dropoffLm.x, dropoffLm.navZ ?? dropoffLm.z) : null;
+      if (!nearA || !nearB) return null;
+      const pickup = sidewalkPoint(nearA, nearA.edge, nearA.edge?.yaw ?? 0);
+      const dropoff = sidewalkPoint(nearB, nearB.edge, nearB.edge?.yaw ?? 0);
+      const route = Y?.routeBetween ? Y.routeBetween(pickup, dropoff) : [];
+      let routeLength = dist(pickup, dropoff) * 1.22;
+      if (route.length > 1) {
+        routeLength = 0;
+        for (let i = 1; i < route.length; i++) routeLength += dist(route[i - 1], route[i]);
+      }
+      const distanceKm = Math.max(1, Math.round(routeLength / 100));
+      const stats = taxiStats();
+      const night = state.hour >= 22 || state.hour < 6;
+      const vipMult = 1.55;
+      const base = Math.round((12 + (night ? 4 : 0)) * stats.fareMult * vipMult);
+      const distanceFee = Math.round(distanceKm * 5.6 * stats.fareMult * vipMult);
+      const tip = Math.round((10 + Math.floor(random() * 14)) * stats.tipMult * vipMult);
+      const eta = Math.max(24, Math.round(routeLength / 10.5 + 14));
+      const fare = {
+        pickup: { ...pickup, label: pickupLm.name, district: Y?.districtOf(pickup) ?? '' },
+        dropoff: { ...dropoff, label: dropoffLm.name, district: Y?.districtOf(dropoff) ?? '' },
+        base, distanceFee, tip, total: base + distanceFee + tip,
+        distanceKm, routeLength, night, vip: true, eta,
+        comfort: 100, bumps: 0,
+        startedAt: null, id: Math.floor(random() * 1e6),
+      };
+      taxi.fare = fare;
+      taxi.phase = 'toPickup';
+      taxi.anim = null;
+      taxi.nextAt = 0;
+      settled = false;
+      clearDoors();
+      placeRider(fare.pickup);
+      rider.yaw = heading(fare.pickup, car ?? fare.dropoff);
+      announce('AI 定制专车派单', fare.pickup.label + ' → ' + fare.dropoff.label,
+        '前往' + fare.pickup.label + '接乘客 · 约 ' + Math.round(routeLength) + ' 米 · 预计 ' + cashText(fare.total), 5.2);
+      say('南孔灵枢 · 专车调度',
+        (storyNote ? storyNote + ' ' : '') + '请前往' + fare.pickup.label + '停稳按 E 接上乘客，送往' + fare.dropoff.label + '。', 8.6);
+      audio.note();
+      return fare;
+    }
+
     function begin() {
       taxi.active = true;
       taxi.phase = 'between';
@@ -765,7 +810,7 @@
       state: taxi,
       get car() { return car; },
       get rider() { return rider; },
-      begin, end, reset, update, context, handle, target, details, dispatch,
+      begin, end, reset, update, context, handle, target, details, dispatch, dispatchCustom,
       ensureCar, syncUpgrades, notifyImpact,
       isTaxiCar: other => other === car,
       distanceToCar: () => car ? dist(state.vehicle ?? opts.player, car) : Infinity,

@@ -343,6 +343,7 @@
     const diamond = new T.Mesh(new T.RingGeometry(.33, .46, 4), markerCore);
     const marker = new T.Group();
     marker.add(markerRing, markerDisk, diamond);
+    const footNavigator = { x: 0, z: 0, yaw: 0 };
     marker.traverse(object => object.layers.set(1));
     scene.add(marker);
 
@@ -1793,15 +1794,19 @@
     function findClearCarSpot(car, around, preferredYaw) {
       const near = D.nearestRoad(around.x, around.z);
       const baseYaw = Number.isFinite(preferredYaw) ? preferredYaw : (near?.edge?.yaw ?? 0);
+      let roadYaw = near?.edge?.yaw ?? baseYaw;
+      if (Number.isFinite(preferredYaw) && Math.abs(angleDiff(roadYaw, preferredYaw)) > PI / 2) {
+        roadYaw = angleDiff(roadYaw + PI, 0);
+      }
       const candidates = [
+        { x: near.x, z: near.z, yaw: roadYaw },
         { x: around.x, z: around.z, yaw: baseYaw },
-        { x: near.x, z: near.z, yaw: near?.edge?.yaw ?? baseYaw },
         { x: HUB.x, z: HUB.z, yaw: HUB.angle },
       ];
       for (const distStep of [5.2, 8.5, 12.5]) {
         for (let i = 0; i < 8; i++) {
-          const ang = baseYaw + (i * PI) / 4;
-          candidates.push({ x: near.x + Math.sin(ang) * distStep, z: near.z + Math.cos(ang) * distStep, yaw: baseYaw });
+          const ang = roadYaw + (i * PI) / 4;
+          candidates.push({ x: near.x + Math.sin(ang) * distStep, z: near.z + Math.cos(ang) * distStep, yaw: roadYaw });
         }
       }
       for (const cand of candidates) {
@@ -1810,6 +1815,16 @@
         return cand;
       }
       return { x: HUB.x, z: HUB.z, yaw: HUB.angle };
+    }
+    function preferredRouteYaw(anchor, aim) {
+      if (!aim || aim.indoor || aim.water) return anchor.yaw;
+      const route = D.routeBetween?.(anchor, aim);
+      if (route && route.length >= 2) {
+        const startPt = route[0];
+        const nextPt = route.find((pt, idx) => idx > 0 && distance(startPt, pt) > 2);
+        if (nextPt) return Math.atan2(nextPt.x - startPt.x, nextPt.z - startPt.z);
+      }
+      return Math.atan2(aim.x - anchor.x, aim.z - anchor.z);
     }
     function summonVehicle(kind) {
       if (state.rest?.active) exitRestMode(true);
@@ -1837,7 +1852,9 @@
         prev.vx = prev.vz = prev.speed = prev.pace = prev.brake = prev.reverseWait = 0;
       }
       if (state.vehicle !== car) {
-        const spot = findClearCarSpot(car, anchor, anchor.yaw);
+        const aim = target();
+        const desiredYaw = aim ? preferredRouteYaw(anchor, aim) : anchor.yaw;
+        const spot = findClearCarSpot(car, anchor, desiredYaw);
         Object.assign(car, { x: spot.x, z: spot.z, yaw: spot.yaw, vx: 0, vz: 0, speed: 0, pace: 0, brake: false, reverseWait: 0, nitro: 1 });
         rebuildGrid(carGrid);
         state.vehicle = car;
@@ -2184,9 +2201,9 @@
       }
       return { x: near?.x ?? HUB.x, z: near?.z ?? HUB.z, yaw: baseYaw };
     }
-    function fastTravelToLandmark(landmark) {
+    function fastTravelToLandmark(landmark, options = {}) {
       if (state.rest?.active) exitRestMode(true);
-      if (!landmark || state.mode === 'taxi' || state.race?.active || !progress.visitedLandmarks.includes(landmark.id)) return false;
+      if (!landmark || state.mode === 'taxi' || state.race?.active || (!options?.force && !progress.visitedLandmarks.includes(landmark.id))) return false;
       const isIsland = landmark.kind === 'island' || landmark.id === 'yanjiayu';
       if (state.boat) {
         state.boat.speed = state.boat.vx = state.boat.vz = 0;
@@ -2444,9 +2461,9 @@
         }
       }
     }
-    function playTape(id) {
+    function playTape(id, options = {}) {
       const tape = TAPES?.find(item => item.id === id);
-      if (!tape || !progress.tapes.includes(tape.id)) return false;
+      if (!tape || (!options?.preview && !progress.tapes.includes(tape.id))) return false;
       audio.start();
       state.station = '';
       state.playingTape = { id: tape.id, name: tape.name, line: tape.line };
@@ -2791,6 +2808,52 @@
     }
     function capturePhoto() {
       return capturePhotoResult()?.dataUrl ?? null;
+    }
+    function captureSceneSnapshot() {
+      try {
+        if (photo.active) renderPhoto(0, null);
+        else render(0);
+        const w = canvas.width || 1280;
+        const h = canvas.height || 720;
+        const filterObj = photo.active ? (PHOTO_FILTERS[photo.filter] ?? PHOTO_FILTERS.none) : PHOTO_FILTERS.none;
+        const full = document.createElement('canvas');
+        full.width = w;
+        full.height = h;
+        const fctx = full.getContext('2d');
+        if (filterObj.css && filterObj.css !== 'none') fctx.filter = filterObj.css;
+        fctx.drawImage(canvas, 0, 0, w, h);
+        const fullDataUrl = full.toDataURL('image/png');
+
+        const previewW = Math.min(640, w);
+        const previewH = Math.max(180, Math.round((h / Math.max(1, w)) * previewW));
+        const small = document.createElement('canvas');
+        small.width = previewW;
+        small.height = previewH;
+        small.getContext('2d').drawImage(full, 0, 0, previewW, previewH);
+        const previewJpeg = small.toDataURL('image/jpeg', 0.78);
+
+        const p = photo.active ? { x: photo.targetX, z: photo.targetZ } : protagonist();
+        const framed = photo.active ? checkPhotoSubject() : null;
+        const latLng = Y?.toLatLng ? Y.toLatLng(p.x, p.z) : { lat: 28.96285, lng: 118.8668 };
+        return {
+          canvas: full,
+          fullDataUrl,
+          previewJpeg,
+          width: w,
+          height: h,
+          district: D.district(p),
+          latLng,
+          hour: state.hour,
+          weather: WEATHER[state.weather] ?? WEATHER[0],
+          filter: filterObj,
+          framedSpot: framed?.spot || null,
+          lanternsActive: releasedLanterns.length,
+          resting: Boolean(state.rest?.active),
+          vignetteKind: state.rest?.vignette?.active ? state.rest.vignette.kind : null
+        };
+      } catch {
+        return null;
+      }
     }
     function positionAtGarage() {
       if (state.rest?.active) exitRestMode(true);
@@ -3752,9 +3815,16 @@
       }
       const p = protagonist();
       const aim = state.target;
-      roadNavigation.update(state.vehicle, aim, state.clock);
+      let roadAgent = state.vehicle;
+      if (!roadAgent && !state.boat && aim && !aim.indoor && !aim.water && !aim.vehiclePickup && !D.islandAccess?.(p.x, p.z)) {
+        footNavigator.x = player.x;
+        footNavigator.z = player.z;
+        footNavigator.yaw = state.viewYaw;
+        roadAgent = footNavigator;
+      }
+      roadNavigation.update(roadAgent, aim, state.clock);
       const gap = aim ? distance(p, aim) : Infinity;
-      const show = gap < (aim?.marine ? 235 : 173);
+      const show = gap < (aim?.marine ? 260 : aim?.landmark ? 520 : 173);
       marker.visible = Boolean(show && !aim?.race && (!aim?.vehiclePickup || gap > 5.2));
       if (marker.visible) {
         marker.position.set(aim.x, aim.water ? -.34 : world.surfaceHeight(aim.x, aim.z) + .028, aim.z);
@@ -3989,7 +4059,7 @@
       }
       world.updateVisibleStreet(camera);
       const showHour = showroom.night ? 22.1 : 10.6;
-      state.night = world.light(showHour, state.clock, camera, showroom.night ? .52 : .06, 0,
+      state.night = world.light(showHour, state.clock, camera, .06, 0,
         { center: car, vehicle: car, shadowSize: profile.shadows, extraLights: true, mist: 0 });
       factory.lighting(state.night);
       traffic?.updateSignals(state.clock, state.night);
@@ -4008,7 +4078,7 @@
       factory.updateParticles(dt);
       renderer.shadowMap.needsUpdate = world.sun.castShadow && world.sun.shadow.needsUpdate;
       prepareReflections(camera, state, 'road', true);
-      renderScene(camera, { ...state, rain: 0, wetness: showroom.night ? .52 : .06, mist: 0 });
+      renderScene(camera, { ...state, rain: 0, wetness: .06, mist: 0 });
     }
     function renderPhoto(dt, keys) {
       const view = protagonist();
@@ -4431,11 +4501,38 @@
       announce('天气切换', current.name, '晴朗 / 晨雾 / 雨后 / 阵雨循环切换（快捷键 X）', 2.4);
       audio.note();
     }
+    function setTimeOfDay(hour, label = '') {
+      const num = Number(hour);
+      if (!Number.isFinite(num)) return false;
+      state.hour = ((num % 24) + 24) % 24;
+      const h = Math.floor(state.hour);
+      const m = Math.floor((state.hour - h) * 60);
+      const clockStr = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+      const periodName = label || (state.hour >= 5 && state.hour < 8.5 ? '晨曦微露' : state.hour >= 8.5 && state.hour < 16 ? '晴空白昼' : state.hour >= 16 && state.hour < 19.5 ? '黄昏暮色' : '古城夜色');
+      announce('时段设定', periodName + ' · ' + clockStr, 'AI 空间伴游已实时调整古城光线', 2.8);
+      audio.note();
+      return { hour: state.hour, clock: clockStr, label: periodName };
+    }
+    function setWeather(weatherIdOrIndex) {
+      let idx = -1;
+      if (typeof weatherIdOrIndex === 'number' && Number.isInteger(weatherIdOrIndex)) {
+        idx = clamp(weatherIdOrIndex, 0, WEATHER.length - 1);
+      } else if (typeof weatherIdOrIndex === 'string') {
+        const key = weatherIdOrIndex.trim().toLowerCase();
+        idx = WEATHER.findIndex(w => w.id === key || w.name === weatherIdOrIndex.trim());
+      }
+      if (idx < 0 || idx >= WEATHER.length) return false;
+      state.weather = idx;
+      const current = WEATHER[idx];
+      announce('天气设定', current.name, 'AI 空间伴游已实时切换古城气象', 2.8);
+      audio.note();
+      return current;
+    }
     resize();
     return { state, world, cars: carList, pedestrians, traffic, boats: marine.fleet, taxi, resize, repaint, recoverGraphics, update, start, switchMode, context, handleInteraction, resetPosition,
-      protagonist, projectTarget, projectChatter, turnCamera, holdCamera, switchTime, toggleStation,
+      protagonist, projectTarget, projectChatter, turnCamera, holdCamera, switchTime, setTimeOfDay, toggleStation,
       roadGuide: roadNavigation.current,
-      switchWeather,
+      switchWeather, setWeather, say, announce, PHOTO_SPOTS, TAPES,
       setSound: audio.setEnabled, cycleCamera,
       setLandmarkTarget, fastTravelToLandmark, nearestUnvisitedLandmark, navigateNearestUnvisited,
       nearestUncollectedTape, setTapeTarget, playTape, stopTape, cycleCollectedTape, navigatePhotoSpot,
@@ -4443,6 +4540,7 @@
       navigateWorkshop, getGarageCar, applyGarageKind, buyUpgrade, selectVisual, summonVehicle, quickSummonVehicle,
       setShowroom, orbitShowroom, zoomShowroom, setShowroomNight, showroom,
       setPhotoMode, orbitPhoto, zoomPhoto, setPhotoFov, setPhotoHour, setPhotoWeather, setPhotoFilter, setPhotoPostcard, setPhotoCarLights, checkPhotoSubject, resetPhotoCamera, capturePhoto, capturePhotoResult, photo, PHOTO_FILTERS,
+      captureSceneSnapshot,
       honkHorn, toggleVehicleLights, interactStreetSpot, releaseSkyLantern, releasedLanterns, activeBuff, STREET_SPOTS,
       REST_SPOTS, REST_AMBIENTS, enterRestMode, exitRestMode, toggleRestMode, setRestTimeScale, cycleRestTimeScale, toggleRestUi,
       setRestAmbient, cycleRestAmbient, ambientStatus, fastTravelToRestSpot, setRestSpotTarget,

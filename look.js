@@ -202,7 +202,7 @@
 
   function roadScreenReflect(modeName, state, compact) {
     if (compact || modeName !== 'ultra') return false;
-    return (state.night ?? 0) > .42 || (state.rain ?? 0) > .22 || (state.wetness ?? 0) > .48;
+    return (state.rain ?? 0) > .22 || (state.wetness ?? 0) > .38;
   }
 
   function makeLook(renderer, scene, options) {
@@ -250,6 +250,11 @@
     const size = new T.Vector2();
     const sunProj = new T.Vector3();
     const camForward = new T.Vector3();
+    const viewProjMat = new T.Matrix4();
+    const invViewProjMat = new T.Matrix4();
+    const defaultFogColor = new T.Color('#b6d2e8');
+    const defaultSunDir = new T.Vector3(0.4, 0.65, -0.6).normalize();
+    const defaultSunColor = new T.Color('#fff4df');
     const screen = new T.Scene();
     const screenCamera = new T.Camera();
     const quad = new T.Mesh(new T.PlaneGeometry(2, 2));
@@ -348,19 +353,23 @@
       '  vec3 dy=(abs(bottom-safeDepth)<abs(top-safeDepth)) ? point-pointAt(at-sy,bottom) : pointAt(at+sy,top)-point;',
       '  vec3 crossN=cross(dx,dy);',
       '  vec3 normal=crossN*inversesqrt(max(dot(crossN,crossN),1e-8));',
-      '  float radius=1.7+smoothstep(3.,34.,safeDepth)*1.15;',
-      '  vec2 reach=min(vec2(radius)/(max(safeDepth,.1)*rayScale*2.),pixelStep*48.)*valid;',
+      '  float nearRadius=0.58+smoothstep(2.,18.,safeDepth)*0.42;',
+      '  float farRadius=2.15+smoothstep(4.,38.,safeDepth)*1.35;',
+      '  vec2 nearReach=min(vec2(nearRadius)/(max(safeDepth,.1)*rayScale*2.),pixelStep*22.)*valid;',
+      '  vec2 farReach=min(vec2(farRadius)/(max(safeDepth,.1)*rayScale*2.),pixelStep*54.)*valid;',
       '  float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));',
       '  float baseAng=jitter*3.14159265;',
-      '  float occ=0.0;',
+      '  float occNear=0.0; float occFar=0.0;',
       '  for(int i=0;i<10;i++){',
       '    float ang=baseAng+float(i)*0.62831853;',
-      '    vec2 dir=vec2(cos(ang),sin(ang))*reach;',
-      '    float r1=.34+.22*fract(jitter*3.7+float(i)*.41);',
-      '    float r2=.72+.24*fract(jitter*5.3+float(i)*.29);',
-      '    occ+=nearby(at+dir*r1,point,normal,radius)+nearby(at-dir*r2,point,normal,radius);',
+      '    vec2 uDir=vec2(cos(ang),sin(ang));',
+      '    float r1=.32+.58*fract(jitter*3.7+float(i)*.41);',
+      '    float r2=.48+.48*fract(jitter*5.3+float(i)*.29);',
+      '    occNear+=nearby(at+uDir*nearReach*r1,point,normal,nearRadius);',
+      '    occFar+=nearby(at-uDir*farReach*r2,point,normal,farRadius);',
       '  }',
-      '  float mask=mix(1.0, clamp(1.0-occ*(1.5/20.)*(1.-smoothstep(62.,132.,safeDepth)), .11, 1.0), valid);',
+      '  float occCombined=(occNear*1.12+occFar*0.92)*(1.65/20.)*(1.-smoothstep(68.,140.,safeDepth));',
+      '  float mask=mix(1.0, clamp(1.0-occCombined, .12, 1.0), valid);',
       '  gl_FragColor=vec4(vec3(mask),1.);',
       '}',
     ]);
@@ -390,13 +399,23 @@
     ]);
     const final = pass({
       image: { value: color.texture }, lights: { value: glow.texture }, wideLights: { value: wideGlow.texture },
-      shafts: { value: shafts.texture }, shadows: { value: contactPing.texture },
+      shafts: { value: shafts.texture }, shadows: { value: contactPing.texture }, depthMap: { value: color.depthTexture },
+      invViewProj: { value: new T.Matrix4() }, camPos: { value: new T.Vector3() },
+      fogColor: { value: new T.Color('#b6d2e8') }, sunDir: { value: new T.Vector3(0.4, 0.65, -0.6) },
+      sunColor: { value: new T.Color('#fff4df') }, rain: { value: 0 },
       wet: { value: 0 }, night: { value: 0 }, dusk: { value: 0 }, mist: { value: 0 }, ultra: { value: 1 }, shaftGain: { value: 0 }, pixel: { value: new T.Vector2() },
     }, [
-      'uniform sampler2D image,lights,wideLights,shafts,shadows;',
-      'uniform float wet,night,dusk,mist,ultra,shaftGain;',
+      'uniform sampler2D image,lights,wideLights,shafts,shadows,depthMap;',
+      'uniform mat4 invViewProj; uniform vec3 camPos,fogColor,sunDir,sunColor;',
+      'uniform float wet,night,dusk,mist,rain,ultra,shaftGain;',
       'uniform vec2 pixel;',
       'float brightness(vec3 shade){ return dot(shade/(1.+shade),vec3(.27,.60,.13)); }',
+      'vec3 multiBounceAO(float ao, vec3 albedo){',
+      '  vec3 a = 2.0404 * albedo - 0.3324;',
+      '  vec3 b = -4.7951 * albedo + 0.6417;',
+      '  vec3 d = 2.7552 * albedo + 0.6903;',
+      '  return max(vec3(ao), ((ao * a + b) * ao + d) * ao);',
+      '}',
       'vec3 edgeSample(vec2 at){',
       '  vec3 c=texture2D(image,at).rgb;',
       '  float center=brightness(c);',
@@ -430,24 +449,45 @@
       '  vec3 c = edgeSample(uvScreen);',
       '  float exposure = brightness(c);',
       '  float contact=texture2D(shadows,uvScreen).r;',
-      '  float aoLift=mix(.16,.06,ultra)*smoothstep(.66,.98,exposure);',
-      '  c *= mix(contact,1.0,aoLift);',
+      '  float aoLift=mix(.14,.05,ultra)*smoothstep(.68,.98,exposure);',
+      '  vec3 approxAlb = clamp(c / (0.65 + c), 0.05, 0.92);',
+      '  vec3 coloredAO = multiBounceAO(mix(contact, 1.0, aoLift), approxAlb);',
+      '  c *= coloredAO;',
+      '  float rawD = texture2D(depthMap, uvScreen).r;',
+      '  if (rawD < 0.99992) {',
+      '    vec4 clipP = vec4(uvScreen * 2.0 - 1.0, rawD * 2.0 - 1.0, 1.0);',
+      '    vec4 worldH = invViewProj * clipP;',
+      '    vec3 worldP = worldH.xyz / max(abs(worldH.w), 1e-5);',
+      '    vec3 toFrag = worldP - camPos;',
+      '    float fragDist = length(toFrag);',
+      '    float notSky = 1.0 - smoothstep(940.0, 1180.0, fragDist);',
+      '    if (notSky > 0.001 && fragDist > 22.0) {',
+      '      vec3 viewRay = toFrag / max(fragDist, 0.001);',
+      '      float hSpan = max(0.0, fragDist - 22.0);',
+      '      float lowMist = exp(-max(0.0, worldP.y - 1.2) * 0.052);',
+      '      float density = (0.00058 + mist * 0.0038 + rain * 0.0014 + dusk * 0.00045 + night * 0.00028) * (0.24 + 0.76 * lowMist);',
+      '      float heightFog = (1.0 - exp(-hSpan * density)) * notSky * mix(0.58, 0.88, max(mist, rain * 0.7));',
+      '      float mie = pow(max(0.0, dot(viewRay, sunDir)), 5.0) * (1.0 - night * 0.88) * (1.0 - rain * 0.65);',
+      '      vec3 aerialCol = mix(fogColor, sunColor * vec3(1.18, 0.96, 0.76), mie * (0.34 + dusk * 0.42));',
+      '      c = mix(c, aerialCol, clamp(heightFog, 0.0, 0.78));',
+      '    }',
+      '  }',
       '  vec3 nearBloom = texture2D(lights,uvScreen).rgb;',
       '  vec3 farBloom = texture2D(wideLights,uvScreen).rgb;',
-      '  float bloomGain = .13 + .20 * night + .075 * wet + .095 * mist + .055 * dusk;',
-      '  vec3 bloomTint = mix(vec3(1.0), vec3(1.06, .97, .88), dusk * .65);',
+      '  float bloomGain = .13 + .21 * night + .08 * wet + .095 * mist + .065 * dusk;',
+      '  vec3 bloomTint = mix(vec3(1.0), vec3(1.07, .96, .86), dusk * .68);',
       '  c += (nearBloom * .62 + farBloom * .88) * bloomGain * bloomTint;',
       '  c += texture2D(shafts,uvScreen).rgb * shaftGain;',
-      '  vec3 shadowTint = mix(vec3(.945,.990,1.068),vec3(.875,.975,1.145),night);',
+      '  vec3 shadowTint = mix(vec3(.932,.986,1.076),vec3(.860,.965,1.160),night);',
       '  shadowTint = mix(shadowTint, vec3(.93, .98, 1.03), mist * .42);',
-      '  vec3 brightTint = mix(vec3(1.055,1.020,.962),vec3(1.095,1.024,.935),night);',
-      '  brightTint = mix(brightTint, vec3(1.11, 1.01, .90), dusk * .55);',
-      '  c *= mix(shadowTint,brightTint,smoothstep(.10,.58,exposure));',
+      '  vec3 brightTint = mix(vec3(1.062,1.022,.955),vec3(1.105,1.026,.925),night);',
+      '  brightTint = mix(brightTint, vec3(1.12, 1.01, .89), dusk * .58);',
+      '  c *= mix(shadowTint,brightTint,smoothstep(.08,.56,exposure));',
       '  float luminance = dot(c,vec3(.2126,.7152,.0722));',
-      '  c = max(vec3(0.),mix(vec3(luminance),c,mix(1.16,1.10,night) * (1.0 - mist * .12)));',
-      '  c = mix(c, c * c * (3.0 - 2.0 * clamp(c, 0.0, 1.0)) * 1.12, .14);',
+      '  c = max(vec3(0.),mix(vec3(luminance),c,mix(1.17,1.11,night) * (1.0 - mist * .12)));',
+      '  c = mix(c, c * c * (3.0 - 2.0 * clamp(c, 0.0, 1.0)) * 1.13, .16);',
       '  vec2 edges = (uvScreen-.5)*vec2(1.18,.94);',
-      '  c *= 1.0-smoothstep(.32,.88,length(edges))*mix(.065,.15,night);',
+      '  c *= 1.0-smoothstep(.32,.88,length(edges))*mix(.075,.16,night);',
       '  gl_FragColor = vec4(c,1.0);',
       '  #include <tonemapping_fragment>',
       '  #include <colorspace_fragment>',
@@ -478,13 +518,15 @@
         color.setSize(size.x, size.y);
         if (screenReflect) screenReflect.ready.value = 0;
       }
+      const ssrActive = Boolean(isUltra && screenReflect && roadScreenReflect(mode, state, options.compact));
       if (screenReflect) {
-        screenReflect.strength.value = roadScreenReflect(mode, state, options.compact) ? 1 : 0;
-        if (!isUltra) screenReflect.ready.value = 0;
+        const wetFactor = Math.max(0, Math.min(1, ((state.wetness ?? 0) - .34) / .58));
+        screenReflect.strength.value = ssrActive ? wetFactor : 0;
+        if (!ssrActive) screenReflect.ready.value = 0;
       }
       renderer.setRenderTarget(color);
       renderer.render(scene, camera);
-      if (isUltra && screenReflect) {
+      if (ssrActive) {
         const historyW = Math.max(2, size.x >> 1);
         const historyH = Math.max(2, size.y >> 1);
         if (prevColor.width !== historyW || prevColor.height !== historyH) {
@@ -561,6 +603,14 @@
           shaftGain = .52;
         }
       }
+      viewProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      invViewProjMat.copy(viewProjMat).invert();
+      final.uniforms.invViewProj.value.copy(invViewProjMat);
+      final.uniforms.camPos.value.copy(camera.position);
+      final.uniforms.fogColor.value.copy(scene.fog?.color ?? defaultFogColor);
+      final.uniforms.sunDir.value.copy(options.skyUniforms?.sun?.value ?? defaultSunDir);
+      final.uniforms.sunColor.value.copy(options.skyUniforms?.sunColor?.value ?? defaultSunColor);
+      final.uniforms.rain.value = state.rain ?? 0;
       final.uniforms.wet.value = state.wetness;
       final.uniforms.night.value = state.night;
       final.uniforms.dusk.value = options.skyUniforms?.duskMix?.value ?? 0;

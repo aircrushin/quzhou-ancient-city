@@ -43,7 +43,9 @@
     const normal = surfaceTexture(normalName, false);
     const scale = size.toFixed(2);
     const mixAmt = amount.toFixed(2);
-    material.customProgramCacheKey = () => 'qz-masonry-' + albedoName + scale + mixAmt;
+    const isBrick = albedoName === 'brick';
+    const isRoof = albedoName === 'roof';
+    material.customProgramCacheKey = () => 'qz-masonry-v2-' + albedoName + scale + mixAmt;
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, { qzAlbedo: { value: albedo }, qzNormal: { value: normal } });
       shader.vertexShader = 'varying vec3 vQzPos,vQzNrm;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', [
@@ -55,14 +57,51 @@
         'vQzPos = (modelMatrix * qzP).xyz;',
         'vQzNrm = inverseTransformDirection(normalize(transformedNormal), viewMatrix);',
       ].join('\n'));
-      shader.fragmentShader = 'varying vec3 vQzPos,vQzNrm; uniform sampler2D qzAlbedo,qzNormal;\n' + shader.fragmentShader
+      const macroFn = [
+        'varying vec3 vQzPos,vQzNrm; uniform sampler2D qzAlbedo,qzNormal;',
+        'float qzHash(vec2 p){ vec3 a = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); a += dot(a,a.yzx+33.33); return fract((a.x+a.y)*a.z); }',
+        'float qzNoise(vec2 p){ vec2 i=floor(p), f=fract(p), k=f*f*(3.-2.*f); return mix(mix(qzHash(i),qzHash(i+vec2(1,0)),k.x),mix(qzHash(i+vec2(0,1)),qzHash(i+1.),k.x),k.y); }',
+      ].join('\n') + '\n';
+      const tintLogic = isBrick ? [
+        'float qzLum = dot(qzCol, vec3(.2126, .7152, .0722));',
+        'vec2 qzBuv = qzFace.y > max(qzFace.x, qzFace.z) ? vQzPos.xz : (qzFace.x > qzFace.z ? vQzPos.zy : vQzPos.xy);',
+        'float qzRow = floor(qzBuv.y * 5.2);',
+        'vec2 qzCell = vec2(fract(qzBuv.x * 2.1 + mod(qzRow, 2.0) * .5), fract(qzBuv.y * 5.2));',
+        'float qzMortar = 1.0 - smoothstep(.045, .095, min(min(qzCell.x, 1.0 - qzCell.x), min(qzCell.y, 1.0 - qzCell.y)));',
+        'float qzTone = qzHash(vec2(floor(qzBuv.x * 2.1 + mod(qzRow, 2.0) * .5), qzRow));',
+        'float qzMoss = (1.0 - smoothstep(.15, 2.1, vQzPos.y)) * smoothstep(.42, .82, qzNoise(qzBuv * 1.15));',
+        'float qzDamp = .72 + .28 * smoothstep(.15, 2.5, vQzPos.y);',
+        'float qzWeath = .86 + .24 * qzNoise(qzBuv * .26);',
+        'vec3 qzBase = diffuseColor.rgb * (.78 + .36 * qzTone) * mix(.78, 1.18, qzLum) * qzWeath;',
+        'qzBase = mix(qzBase, qzBase * .52, qzMortar * .72);',
+        'diffuseColor.rgb = mix(qzBase, vec3(.19, .26, .17), qzMoss * .32) * qzDamp;',
+      ].join('\n') : isRoof ? [
+        'float qzLum = dot(qzCol, vec3(.2126, .7152, .0722));',
+        'float qzPatina = .88 + .22 * qzNoise(vQzPos.xz * .38);',
+        'diffuseColor.rgb = mix(diffuseColor.rgb * mix(.70, 1.24, qzLum), qzCol, ' + mixAmt + ' * .55) * qzPatina;',
+      ].join('\n') : [
+        'float qzLum = dot(qzCol, vec3(.2126, .7152, .0722));',
+        'vec2 qzWuv = qzFace.x > qzFace.z ? vQzPos.zy : vQzPos.xy;',
+        'float qzStreak = qzNoise(vec2(qzWuv.x * 1.6, qzWuv.y * .22));',
+        'float qzMacro = qzNoise(qzWuv * .24);',
+        'float qzDamp = .76 + .24 * smoothstep(.2, 2.3, vQzPos.y);',
+        'float qzMoss = (1.0 - smoothstep(.15, 1.25, vQzPos.y)) * smoothstep(.50, .86, qzNoise(qzWuv * 1.4));',
+        'vec3 qzWall = diffuseColor.rgb * mix(.76, 1.16, qzLum) * (.86 + .18 * qzMacro) * (.88 + .14 * qzStreak);',
+        'diffuseColor.rgb = mix(qzWall, vec3(.20, .24, .17), qzMoss * .24) * qzDamp;',
+      ].join('\n');
+      shader.fragmentShader = macroFn + shader.fragmentShader
         .replace('#include <color_fragment>', [
           '#include <color_fragment>',
           'vec3 qzFace = abs(normalize(vQzNrm));',
           'vec3 qzP = vQzPos / ' + scale + ';',
           'vec3 qzPlanar = pow(qzFace, vec3(8.0)); qzPlanar /= max(.001, dot(qzPlanar, vec3(1.0)));',
           'vec3 qzCol = texture2D(qzAlbedo,qzP.yz).rgb*qzPlanar.x + texture2D(qzAlbedo,qzP.xz).rgb*qzPlanar.y + texture2D(qzAlbedo,qzP.xy).rgb*qzPlanar.z;',
-          'diffuseColor.rgb = mix(diffuseColor.rgb, qzCol, ' + mixAmt + ');',
+          tintLogic,
+        ].join('\n'))
+        .replace('#include <roughnessmap_fragment>', [
+          '#include <roughnessmap_fragment>',
+          'float qzRN = qzNoise(vQzPos.xz * .45 + vQzPos.y * .32);',
+          'roughnessFactor = clamp(roughnessFactor * (.86 + .26 * qzRN), .24, .98);',
         ].join('\n'))
         .replace('#include <normal_fragment_maps>', [
           '#include <normal_fragment_maps>',
@@ -70,7 +109,7 @@
           'vec2 qzGrit = texture2D(qzNormal, qzUV).xy*2.0-1.0;',
           'vec3 qzX = transformDirection(qzFace.y>max(qzFace.x,qzFace.z) ? vec3(1,0,0) : qzFace.x>qzFace.z ? vec3(0,0,1) : vec3(1,0,0), viewMatrix);',
           'vec3 qzY = transformDirection(qzFace.y>max(qzFace.x,qzFace.z) ? vec3(0,0,1) : vec3(0,1,0), viewMatrix);',
-          'normal = normalize(normal + (qzX*qzGrit.x + qzY*qzGrit.y) * .5);',
+          'normal = normalize(normal + (qzX*qzGrit.x + qzY*qzGrit.y) * ' + (isRoof ? '.62' : isBrick ? '.56' : '.42') + ');',
         ].join('\n'));
     };
     material.needsUpdate = true;
@@ -232,13 +271,13 @@
     const masonry = (color, roughness, albedoName, normalName, size, amount, extra) => wireMasonry(
       mat(color, roughness, extra), surfaceTexture, albedoName, normalName, size, amount);
 
-    const cityBrick = masonry('#8a5a48', .9, 'brick', 'brick-normal', 1.35, .86);
-    const darkBrick = masonry('#5a4038', .92, 'brick', 'brick-normal', 1.2, .82);
-    const whiteWall = masonry('#f2ede3', .84, 'plaster', 'plaster-normal', 2.6, .62);
-    const warmWall = masonry('#e9dfcc', .86, 'plaster', 'plaster-normal', 2.6, .58);
-    const slateTile = masonry('#3b4550', .74, 'roof', 'roof-normal', 1.2, .9, { metalness: .08 });
-    const goldTile = masonry('#cca042', .46, 'roof', 'roof-normal', 1.15, .26, { metalness: .28 });
-    const vermilion = masonry('#aa3a31', .72, 'plaster', 'plaster-normal', 2.2, .22);
+    const cityBrick = masonry('#5b6168', .91, 'brick', 'brick-normal', 1.12, .84);
+    const darkBrick = masonry('#3f454c', .92, 'brick', 'brick-normal', 1.05, .80);
+    const whiteWall = masonry('#f0ebe0', .85, 'plaster', 'plaster-normal', 2.4, .58);
+    const warmWall = masonry('#e6dbc7', .87, 'plaster', 'plaster-normal', 2.4, .55);
+    const slateTile = masonry('#353f49', .68, 'roof', 'roof-normal', 1.15, .88, { metalness: .10 });
+    const goldTile = masonry('#cca042', .38, 'roof', 'roof-normal', 1.10, .30, { metalness: .30 });
+    const vermilion = masonry('#8e261f', .72, 'plaster', 'plaster-normal', 2.1, .34);
     const darkTimber = mat('#5c4134', .80);
     const stone = mat('#b9b6aa', .86, { map: pavementMap });
     const water = mat('#3c8a9e', .20, { metalness: .22 });
@@ -259,15 +298,21 @@
     if (!material || !material.isMeshStandardMaterial || material.userData.archPbrWired) return;
     const name = material.name || '';
     let kind = '';
-    if (name.endsWith('_brick')) kind = 'brick';
+    if (name.endsWith('_brick') || name.endsWith('_dark')) kind = 'brick';
     else if (name.endsWith('_stone') || name.endsWith('_marble')) kind = 'stone';
     else if (name.endsWith('_white')) kind = 'plaster';
-    else if (name.endsWith('_tile') || name.endsWith('_gold_tile')) kind = 'tile';
+    else if (name.endsWith('_gold_tile')) kind = 'gold_tile';
+    else if (name.endsWith('_tile')) kind = 'tile';
+    else if (name.endsWith('_red') || name.endsWith('_door')) kind = 'red';
+    else if (name.endsWith('_wood') || name.endsWith('_timber')) kind = 'wood';
+    else if (name.endsWith('_gold') || name.endsWith('_bronze') || name.endsWith('_brass')) kind = 'metal';
     if (!kind || !surfaceTexture) return;
     material.userData.archPbrWired = true;
-    const albedoTex = kind === 'plaster' ? surfaceTexture('plaster', true) : surfaceTexture('pavement', true);
-    const normTex = kind === 'plaster' ? surfaceTexture('plaster-normal', false) : surfaceTexture('pavement-normal', false);
-    material.customProgramCacheKey = () => 'quzhou-arch-pbr-' + kind;
+    const isTile = kind === 'tile' || kind === 'gold_tile';
+    const usePlaster = kind === 'plaster' || kind === 'red' || kind === 'wood' || kind === 'metal';
+    const albedoTex = isTile ? surfaceTexture('roof', true) : usePlaster ? surfaceTexture('plaster', true) : surfaceTexture('pavement', true);
+    const normTex = isTile ? surfaceTexture('roof-normal', false) : usePlaster ? surfaceTexture('plaster-normal', false) : surfaceTexture('pavement-normal', false);
+    material.customProgramCacheKey = () => 'quzhou-arch-pbr-v2-' + kind;
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, { archAlbedo: { value: albedoTex }, archNormal: { value: normTex } });
       shader.vertexShader = 'varying vec3 vArchPos, vArchNrm;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', [
@@ -279,26 +324,64 @@
         'vArchPos = (modelMatrix * ap).xyz;',
         'vArchNrm = inverseTransformDirection(normalize(transformedNormal), viewMatrix);',
       ].join('\n'));
-      const scale = kind === 'brick' ? '1.35' : kind === 'stone' ? '1.90' : kind === 'plaster' ? '2.80' : '1.60';
+      const scale = kind === 'brick' ? '1.35' : kind === 'stone' ? '1.85' : kind === 'plaster' ? '2.45' : isTile ? '1.15' : kind === 'wood' ? '1.65' : '2.10';
       const colorPatch = kind === 'brick' ? [
         'vec2 buv = face.y > max(face.x, face.z) ? vArchPos.xz : (face.x > face.z ? vArchPos.zy : vArchPos.xy);',
         'float row = floor(buv.y * 5.2);',
         'vec2 bCell = vec2(fract(buv.x * 2.1 + mod(row, 2.0) * .5), fract(buv.y * 5.2));',
         'float mortar = 1.0 - smoothstep(.04, .09, min(min(bCell.x, 1.0 - bCell.x), min(bCell.y, 1.0 - bCell.y)));',
-        'float bTone = fract(sin(dot(vec2(floor(buv.x * 2.1 + mod(row, 2.0) * .5), row), vec2(12.9898, 78.233))) * 43758.5453);',
-        'float damp = .74 + .26 * smoothstep(.2, 2.4, vArchPos.y);',
-        'diffuseColor.rgb = mix(diffuseColor.rgb * (.80 + .34 * bTone) * mix(.78, 1.18, lum), diffuseColor.rgb * .56, mortar * .75) * damp;',
+        'float bTone = archHash(vec2(floor(buv.x * 2.1 + mod(row, 2.0) * .5), row));',
+        'float bWeath = .86 + .24 * archNoise(buv * .28);',
+        'float bMoss = (1.0 - smoothstep(.18, 2.0, vArchPos.y)) * smoothstep(.42, .82, archNoise(buv * 1.15));',
+        'float damp = .72 + .28 * smoothstep(.2, 2.5, vArchPos.y);',
+        'vec3 brickCol = mix(diffuseColor.rgb * (.78 + .38 * bTone) * mix(.78, 1.18, lum) * bWeath, diffuseColor.rgb * .52, mortar * .76);',
+        'diffuseColor.rgb = mix(brickCol, vec3(.19, .26, .17), bMoss * .32) * damp;',
       ].join('\n') : kind === 'plaster' ? [
-        'float streak = smoothstep(.25, .85, lum);',
-        'float dampBase = .82 + .18 * smoothstep(.3, 2.8, vArchPos.y);',
-        'diffuseColor.rgb *= mix(.84, 1.08, streak) * dampBase;',
-      ].join('\n') : kind === 'stone' ? [
-        'diffuseColor.rgb *= mix(.76, 1.16, lum) * (.88 + .12 * smoothstep(.1, 1.6, vArchPos.y));',
+        'vec2 puv = face.x > face.z ? vArchPos.zy : vArchPos.xy;',
+        'float streak = smoothstep(.20, .82, lum);',
+        'float rainDrip = .85 + .18 * archNoise(vec2(puv.x * 2.2, puv.y * .22));',
+        'float mottle = .86 + .20 * archNoise(puv * .32);',
+        'float dampBase = .72 + .28 * smoothstep(.22, 2.8, vArchPos.y);',
+        'float pMoss = (1.0 - smoothstep(.12, 1.15, vArchPos.y)) * smoothstep(.48, .84, archNoise(puv * 1.55));',
+        'vec3 pCol = diffuseColor.rgb * mix(.78, 1.12, streak) * rainDrip * mottle * dampBase;',
+        'diffuseColor.rgb = mix(pCol, vec3(.26, .31, .22), pMoss * .24);',
+      ].join('\n') : kind === 'red' ? [
+        'vec2 ruv = face.x > face.z ? vArchPos.zy : vArchPos.xy;',
+        'float grain = archNoise(vec2(ruv.x * 6.5, ruv.y * .9));',
+        'float patina = .86 + .22 * archNoise(ruv * .35);',
+        'float rDamp = .80 + .20 * smoothstep(.18, 2.2, vArchPos.y);',
+        'diffuseColor.rgb *= mix(.84, 1.12, lum) * (.91 + .14 * grain) * patina * rDamp;',
+      ].join('\n') : kind === 'wood' ? [
+        'vec2 wuv = face.y > max(face.x, face.z) ? vArchPos.xz : (face.x > face.z ? vArchPos.zy : vArchPos.xy);',
+        'float fiber = archNoise(vec2(wuv.x * 11.0, wuv.y * 1.6)) * .65 + archNoise(vec2(wuv.x * 26.0, wuv.y * 3.5)) * .35;',
+        'float plank = .92 + .14 * archHash(vec2(floor(wuv.x * 3.2), floor(wuv.y * .8)));',
+        'diffuseColor.rgb *= (.76 + .38 * fiber) * plank * mix(.86, 1.10, lum);',
+      ].join('\n') : kind === 'gold_tile' ? [
+        'float tileVar = .86 + .24 * archNoise(vArchPos.xz * .65);',
+        'diffuseColor.rgb *= mix(.76, 1.24, lum) * tileVar;',
+      ].join('\n') : kind === 'tile' ? [
+        'float tileVar = .84 + .26 * archNoise(vArchPos.xz * .52);',
+        'float lichen = smoothstep(.62, .90, archNoise(vArchPos.xz * 1.45)) * .16;',
+        'diffuseColor.rgb = mix(diffuseColor.rgb * mix(.68, 1.26, lum) * tileVar, vec3(.30, .34, .28), lichen);',
+      ].join('\n') : kind === 'metal' ? [
+        'float brush = .88 + .20 * archNoise(vArchPos.xy * 5.2 + vArchPos.z * 3.1);',
+        'diffuseColor.rgb *= brush * mix(.88, 1.12, lum);',
       ].join('\n') : [
-        'diffuseColor.rgb *= mix(.86, 1.14, lum);',
+        'float sVar = .86 + .22 * archNoise(vArchPos.xz * .42 + vArchPos.y * .55);',
+        'diffuseColor.rgb *= mix(.74, 1.18, lum) * sVar * (.84 + .16 * smoothstep(.1, 1.8, vArchPos.y));',
       ].join('\n');
-      const normStr = kind === 'brick' ? '.42' : kind === 'stone' ? '.34' : kind === 'plaster' ? '.22' : '.16';
-      shader.fragmentShader = 'varying vec3 vArchPos, vArchNrm; uniform sampler2D archAlbedo, archNormal;\n' + shader.fragmentShader
+      const roughPatch = kind === 'gold_tile' ? 'roughnessFactor = clamp(roughnessFactor * (.76 + .38 * (1.0 - lum)), .18, .62);'
+        : kind === 'tile' ? 'roughnessFactor = clamp(roughnessFactor * (.82 + .34 * archNoise(vArchPos.xz * .6)), .34, .88);'
+        : kind === 'metal' ? 'roughnessFactor = clamp(roughnessFactor * (.80 + .34 * archNoise(vArchPos.xy * 4.0 + vArchPos.z * 2.0)), .16, .58);'
+        : kind === 'red' ? 'roughnessFactor = clamp(roughnessFactor * (.82 + .30 * archNoise(vArchPos.xz * .5 + vArchPos.y * .4)), .32, .82);'
+        : 'roughnessFactor = clamp(roughnessFactor * (.85 + .26 * archNoise(vArchPos.xz * .45 + vArchPos.y * .35)), .42, .98);';
+      const normStr = kind === 'brick' ? '.50' : kind === 'stone' ? '.40' : kind === 'plaster' ? '.30' : isTile ? '.54' : kind === 'wood' ? '.36' : kind === 'red' ? '.26' : '.18';
+      const helperFn = [
+        'varying vec3 vArchPos, vArchNrm; uniform sampler2D archAlbedo, archNormal;',
+        'float archHash(vec2 p){ vec3 a = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); a += dot(a,a.yzx+33.33); return fract((a.x+a.y)*a.z); }',
+        'float archNoise(vec2 p){ vec2 i=floor(p), f=fract(p), k=f*f*(3.-2.*f); return mix(mix(archHash(i),archHash(i+vec2(1,0)),k.x),mix(archHash(i+vec2(0,1)),archHash(i+1.),k.x),k.y); }',
+      ].join('\n') + '\n';
+      shader.fragmentShader = helperFn + shader.fragmentShader
         .replace('#include <color_fragment>', [
           '#include <color_fragment>',
           'vec3 face = abs(normalize(vArchNrm));',
@@ -306,6 +389,10 @@
           'vec3 texC = texture2D(archAlbedo, aUV).rgb;',
           'float lum = dot(texC, vec3(.2126, .7152, .0722));',
           colorPatch,
+        ].join('\n'))
+        .replace('#include <roughnessmap_fragment>', [
+          '#include <roughnessmap_fragment>',
+          roughPatch,
         ].join('\n'))
         .replace('#include <normal_fragment_maps>', [
           '#include <normal_fragment_maps>',
@@ -315,6 +402,7 @@
           'normal = normalize(normal + (aTx * aGrit.x + aTy * aGrit.y) * ' + normStr + ');',
         ].join('\n'));
     };
+    material.needsUpdate = true;
   }
 
   function shouldCastShadow(material) {
@@ -443,6 +531,7 @@
       if (pavAsset && queue) {
         for (const m of pavAsset.materials) {
           m.userData.castShadow = shouldCastShadow(m);
+          wireArchPBR(m, api.surfaceTexture);
           if (m.name === 'pav_glow' && !m.userData.nightWired) {
             m.userData.nightWired = true;
             nightMaterials?.push([m, 3.6]);
@@ -506,6 +595,7 @@
     if (pavAsset && queue) {
       for (const m of pavAsset.materials) {
         m.userData.castShadow = shouldCastShadow(m);
+        wireArchPBR(m, api.surfaceTexture);
         if (m.name === 'pav_glow' && !m.userData.nightWired) {
           m.userData.nightWired = true;
           nightMaterials?.push([m, 3.6]);
@@ -1195,6 +1285,7 @@
       if (pavAsset && queue) {
         for (const m of pavAsset.materials) {
           m.userData.castShadow = shouldCastShadow(m);
+          wireArchPBR(m, api.surfaceTexture);
           if (m.name === 'pav_glow' && !m.userData.nightWired) {
             m.userData.nightWired = true;
             nightMaterials?.push([m, 3.6]);
@@ -1231,6 +1322,7 @@
     if (pavAsset && queue) {
       for (const m of pavAsset.materials) {
         m.userData.castShadow = shouldCastShadow(m);
+        wireArchPBR(m, api.surfaceTexture);
         if (m.name === 'pav_glow' && !m.userData.nightWired) {
           m.userData.nightWired = true;
           nightMaterials?.push([m, 3.6]);

@@ -45,7 +45,7 @@
   }
 
   const progress = readProgress();
-  const shells = { help: $('help-panel'), map: $('map-panel'), pause: $('pause-panel'), workshop: $('workshop-panel'), photo: $('photo-panel') };
+  const shells = { help: $('help-panel'), map: $('map-panel'), pause: $('pause-panel'), workshop: $('workshop-panel'), photo: $('photo-panel'), ai: $('ai-panel') };
   const game = $('game');
   const language = D.language;
   language.init(game);
@@ -96,13 +96,33 @@
   let settingsDevice = activeLookDevice, hintUntil = 0;
   const shownLookHints = new Set();
   const lookFields = { mouse: 'mouseSensitivity', touch: 'touchSensitivity' };
-  const canControl = () => view === 'game' && !panel && graphicsState === 'ok' && !document.hidden;
+  const canControl = () => view === 'game' && !panel && !aiGuide?.isPostcardOpen?.() && graphicsState === 'ok' && !document.hidden;
   const touch = D.makeTouchControls(game, $('touch'), progress.touch, canControl, action);
   const keys = {
     has: code => keyboard.has(code) || touch.has(code),
     get axisX() { return touch.x; },
     get axisY() { return touch.y; },
   };
+  const idleKeys = { has: () => false, axisX: 0, axisY: 0 };
+  const aiGuide = D.createAIGuide?.({
+    getSim: () => sim,
+    getProgress: () => progress,
+    getLanguage: () => language.current,
+    openPanel,
+    closePanel,
+    onPostcardOpen: () => {
+      releaseMouseLook();
+      restoreControls();
+    },
+    onPostcardClose: () => {
+      restoreControls();
+    },
+    refreshUi: () => {
+      if (!sim) return;
+      drawHud();
+      drawMap(radar, false);
+    }
+  });
 
   function persist() {
     try {
@@ -241,6 +261,10 @@
       if ($('photo-show-ui-btn')) $('photo-show-ui-btn').hidden = true;
       sim.setPhotoMode(true);
       syncPhotoUi();
+    }
+    if (kind === 'ai') {
+      aiGuide?.onOpen?.();
+      return;
     }
     const firstAction = kind === 'photo' ? $('photo-capture-btn') : shells[panel].querySelector('[data-close]');
     firstAction?.focus({ preventScroll: true });
@@ -2212,16 +2236,18 @@
       }
       const running = canControl();
       if (running) flushLook();
-      sim.update(elapsed, keys, running);
-      if (running && now >= hudRefresh) {
+      const liveAiPreview = panel === 'ai' && !document.hidden;
+      sim.update(elapsed, running ? keys : idleKeys, running || liveAiPreview);
+      if ((running || liveAiPreview) && now >= hudRefresh) {
         hudRefresh = now + 65;
         drawHud();
+        aiGuide?.tick?.();
       }
       if (panel === 'photo' && now >= hudRefresh) {
         hudRefresh = now + 110;
         syncPhotoSubjectUi();
       }
-      if (running && now >= radarRefresh) {
+      if ((running || liveAiPreview) && now >= radarRefresh) {
         radarRefresh = now + 112;
         drawMap(radar, false);
       }
@@ -2332,7 +2358,7 @@
     hint.hidden = shownLookHints.has(activeLookDevice);
     if (!hint.hidden) {
       shownLookHints.add(activeLookDevice);
-      hintUntil = sim.state.clock + 13;
+      hintUntil = sim.state.clock + 4.5;
       titleFor($('look-hint-method'), activeLookDevice === 'touch' ? '滑动右屏环视' : '移动鼠标环视');
       $('look-hint-value').textContent = progress[lookFields[activeLookDevice]] + '%';
       hint.classList.toggle('for-touch', activeLookDevice === 'touch');
@@ -2372,6 +2398,7 @@
       case 'KeyG': openPanel('workshop'); return;
       case 'KeyM': openPanel('map'); return;
       case 'KeyP': openPanel('photo'); return;
+      case 'KeyI': openPanel('ai'); return;
       case 'KeyV': sim.quickSummonVehicle?.(); drawMap(radar, false); break;
       case 'KeyC': flushLook(); sim.cycleCamera(); return;
       case 'KeyF': sim.navigateNearestUnvisited?.(); break;
@@ -2401,6 +2428,7 @@
     }
     if (code === 'Escape') {
       if (event.repeat) return;
+      if (aiGuide?.isPostcardOpen?.()) { aiGuide.closePostcardStudio(); return; }
       if (panel === 'pause' && !$('look-controls').hidden) { showLookDetails(false); $('look-open').focus(); }
       else if (panel) closePanel();
       else if (view === 'game' && sim?.state?.rest?.active) { sim.exitRestMode?.(false); drawHud(); }
@@ -2413,6 +2441,7 @@
       if (!event.repeat) openLookSettings();
       return;
     }
+    if (aiGuide?.isPostcardOpen?.()) return;
     if (panel) {
       if (panel === 'photo') {
         if (code === 'KeyP' && !event.repeat) { event.preventDefault(); closePanel(); return; }
@@ -2439,6 +2468,7 @@
       }
       if (panel === 'map' && code === 'KeyM' && !event.repeat) closePanel();
       if (panel === 'workshop' && code === 'KeyG' && !event.repeat) closePanel();
+      if (panel === 'ai' && code === 'KeyI' && !event.repeat && !(document.activeElement instanceof HTMLInputElement) && !(document.activeElement instanceof HTMLTextAreaElement) && !(document.activeElement instanceof HTMLSelectElement)) closePanel();
       return;
     }
     if (view === 'title' && !booting && (code === 'ArrowDown' || code === 'ArrowUp') && launchButtons.includes(document.activeElement)) {
@@ -2477,7 +2507,7 @@
       event.preventDefault();
       sim.toggleRestVignette?.();
       drawHud();
-    } else if (!event.repeat && ['KeyE', 'KeyF', 'KeyG', 'KeyM', 'KeyP', 'KeyT', 'KeyV', 'KeyC', 'KeyR', 'KeyN', 'KeyX', 'KeyH', 'KeyL', 'KeyZ'].includes(code)) {
+    } else if (!event.repeat && ['KeyE', 'KeyF', 'KeyG', 'KeyI', 'KeyM', 'KeyP', 'KeyT', 'KeyV', 'KeyC', 'KeyR', 'KeyN', 'KeyX', 'KeyH', 'KeyL', 'KeyZ'].includes(code)) {
       event.preventDefault();
       action(code);
     }
@@ -2553,6 +2583,16 @@
   roamButton.addEventListener('click', event => start('roam', event));
   $('map-button').addEventListener('click', () => openPanel('map'));
   $('explore-strip')?.addEventListener('click', () => openPanel('map'));
+  $('radio-message')?.addEventListener('click', event => {
+    event.stopPropagation();
+    if (view === 'game' && !panel) openPanel('ai');
+  });
+  $('radio-message')?.addEventListener('keydown', event => {
+    if ((event.key === 'Enter' || event.key === ' ') && view === 'game' && !panel) {
+      event.preventDefault();
+      openPanel('ai');
+    }
+  });
   $('race-abort')?.addEventListener('click', event => {
     event.currentTarget.blur();
     sim?.cancelRingRace?.();
@@ -2840,6 +2880,28 @@
   $('photo-hide-btn')?.addEventListener('click', togglePhotoUi);
   $('photo-show-ui-btn')?.addEventListener('click', togglePhotoUi);
   $('photo-capture-btn')?.addEventListener('click', triggerPhotoCapture);
+  $('photo-ai-postcard-btn')?.addEventListener('click', async () => {
+    if (!sim || panel !== 'photo' || !aiGuide?.createAIPostcard) return;
+    const btn = $('photo-ai-postcard-btn');
+    const flash = $('photo-flash');
+    if (flash) {
+      flash.classList.add('is-flashing');
+      clearTimeout(photoState.flashTimer);
+      photoState.flashTimer = setTimeout(() => flash.classList.remove('is-flashing'), 70);
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '✦ AI 识景题诗中…';
+    }
+    try {
+      await aiGuide.createAIPostcard({ source: 'photo-mode', openStudio: true, showLoading: true });
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '✦ AI 题诗明信片';
+      }
+    }
+  });
   for (const chip of document.querySelectorAll('[data-photo-filter]')) {
     chip.addEventListener('click', () => {
       if (!sim) return;
@@ -3289,6 +3351,7 @@
       get progress() { return progress; },
       get view() { return view; },
       get panel() { return panel; },
+      get aiGuide() { return aiGuide; },
       openPanel, closePanel, drawHud, renderMapPanel,
       capturePhoto: () => sim?.capturePhoto?.(),
       capturePhotoResult: () => sim?.capturePhotoResult?.(),

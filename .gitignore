@@ -6,6 +6,8 @@
 
 node_modules/
 .vercel/
+.env
+.env.local
 
 # 走查截图可以再生成，不进版本库
 tools/qa_*.png

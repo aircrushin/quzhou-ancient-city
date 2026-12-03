@@ -2258,6 +2258,270 @@ html[lang="en"] .hud .rest-btn {
 .hud .buff-pill[data-buff="opera_grace"] {
   border-color: rgba(248, 174, 112, .82); color: #ffe0c2; background: rgba(48, 22, 20, .90);
 }
+
+/* ============================================================
+   Desktop Minimal Song-Ink HUD — 极简通透磨砂界面精简层
+   仅作用于桌面端 (#game:not(.touch-enabled))，不改动移动端触屏布局
+   ============================================================ */
+#game:not(.touch-enabled) .hud {
+  --pad: clamp(14px, 1.85cqw, 26px);
+  --radar-width: clamp(134px, 15.8cqw, 208px);
+  --hud-glass: rgba(14, 18, 22, .48);
+  --hud-glass-hi: rgba(24, 29, 34, .72);
+  --hud-border: rgba(236, 226, 202, .16);
+  --hud-border-hi: rgba(236, 220, 184, .42);
+  --hud-shadow: 0 6px 20px rgba(6, 10, 14, .22);
+}
+
+/* 1. 左上角：轻盈单行胶囊 + 极简探索计数 */
+#game:not(.touch-enabled) .hud .hud-left {
+  gap: 6px;
+}
+#game:not(.touch-enabled) .hud .district {
+  gap: .45rem;
+  padding: 6px 13px 6px 11px;
+  border: 1px solid var(--hud-border);
+  border-radius: 999px;
+  background: var(--hud-glass);
+  backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--hud-shadow);
+  font: 640 clamp(.80rem, 1.05cqw, .96rem)/1.15 var(--chart-serifs);
+  letter-spacing: .04em;
+  color: #f2ecde;
+}
+#game:not(.touch-enabled) .hud .location-mark {
+  display: block; width: 5px; height: 5px; flex: none;
+  background: var(--ancient-brass, #bfa072); opacity: .9;
+}
+#game:not(.touch-enabled) .hud #city-time.hud-env-btn {
+  border-left: 1px solid rgba(236, 226, 202, .22);
+  border-radius: 0;
+  padding: 0 0 0 .52rem;
+  margin-left: .06rem;
+  color: #e9d7b5;
+  font: 600 .88em/1 var(--ui);
+}
+#game:not(.touch-enabled) .hud .weather-status {
+  padding: 0 2px;
+  color: rgba(236, 232, 220, .82);
+  font: 500 .84em/1 var(--ui);
+}
+#game:not(.touch-enabled) .hud .explore-strip {
+  gap: 7px;
+  padding: 3px 10px;
+  border: 1px solid rgba(236, 226, 202, .12);
+  border-left: 1px solid rgba(236, 226, 202, .12);
+  border-radius: 999px;
+  background: rgba(14, 18, 22, .30);
+  backdrop-filter: blur(10px);
+  color: rgba(234, 226, 206, .82);
+  font: 560 .69rem/1.2 var(--ui);
+  opacity: .84;
+  transition: opacity .16s ease, background .16s ease, border-color .16s ease;
+}
+#game:not(.touch-enabled) .hud .explore-strip:hover {
+  opacity: 1; background: var(--hud-glass-hi); border-color: var(--hud-border-hi); color: #faf3e4;
+}
+#game:not(.touch-enabled) .hud .explore-strip > span + span:not([hidden]) { padding-left: 8px; }
+#game:not(.touch-enabled) .hud .explore-strip > span + span:not([hidden])::before {
+  background: rgba(236, 226, 202, .22);
+}
+#game:not(.touch-enabled) .hud #explore-tapes,
+#game:not(.touch-enabled) .hud #explore-photos,
+#game:not(.touch-enabled) .hud #explore-events,
+#game:not(.touch-enabled) .hud #explore-race {
+  color: inherit;
+}
+#game:not(.touch-enabled) .hud .job-card,
+#game:not(.touch-enabled) .hud .road-guide {
+  border-radius: 10px;
+  border: 1px solid var(--hud-border);
+  background: rgba(14, 18, 22, .56);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--hud-shadow);
+}
+#game:not(.touch-enabled) .hud .ai-itinerary-hud {
+  border-radius: 10px;
+  border: 1px solid var(--hud-border);
+  border-left: 2.5px solid var(--ancient-brass, #bfa072);
+  background: rgba(14, 18, 22, .62);
+  backdrop-filter: blur(14px);
+}
+
+/* 2. 右上角：统一极简圆角墨玻璃工具栏（保留「南孔伴游」作唯一焦点） */
+#game:not(.touch-enabled) .hud .balance {
+  gap: 6px;
+}
+#game:not(.touch-enabled) .hud .hud-photo-btn,
+#game:not(.touch-enabled) .hud .hud-garage-btn {
+  height: 32px; padding: 0 11px 0 8px; margin-right: 0; gap: 6px;
+  border: 1px solid var(--hud-border); border-radius: 999px;
+  background: var(--hud-glass); backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--hud-shadow);
+  color: rgba(242, 236, 222, .90); font: 580 .74rem/1 var(--ui); letter-spacing: .02em;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+#game:not(.touch-enabled) .hud .hud-photo-btn:hover,
+#game:not(.touch-enabled) .hud .hud-garage-btn:hover {
+  background: var(--hud-glass-hi); border-color: var(--hud-border-hi); color: #fff8e8;
+}
+#game:not(.touch-enabled) .hud .hud-photo-btn kbd,
+#game:not(.touch-enabled) .hud .hud-garage-btn kbd {
+  min-width: 17px; height: 17px; padding: 0 4px;
+  border: 1px solid rgba(236, 226, 202, .20); border-radius: 4px;
+  background: rgba(255, 255, 255, .07); color: rgba(236, 226, 202, .84);
+  font: 600 .64rem/1 var(--mono);
+}
+#game:not(.touch-enabled) .hud .balance strong {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+  border: 1px solid var(--hud-border); border-radius: 999px;
+  background: var(--hud-glass); backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--hud-shadow);
+  color: #efe4cc; font: 640 clamp(.82rem, 1.05cqw, .96rem)/1 var(--ui);
+  letter-spacing: .02em;
+}
+#game:not(.touch-enabled) .hud #pause-button {
+  width: 32px; height: 32px;
+}
+#game:not(.touch-enabled) .hud #pause-button::before {
+  inset: 0; border-radius: 50%;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-glass); backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--hud-shadow);
+}
+#game:not(.touch-enabled) .hud #pause-button:hover::before {
+  background: var(--hud-glass-hi); border-color: var(--hud-border-hi);
+}
+#game:not(.touch-enabled) .hud .pause-mark {
+  width: 9px; height: 10px; border-inline-width: 2px;
+}
+
+/* 3. 顶部中央：克制提示胶囊 + 打卡通知永不重叠 */
+#game:not(.touch-enabled) .hud .look-hint {
+  top: var(--pad);
+  border: 1px solid var(--hud-border); border-left: 1px solid var(--hud-border);
+  border-radius: 999px; overflow: hidden;
+  background: rgba(14, 18, 22, .52); backdrop-filter: blur(14px);
+  box-shadow: var(--hud-shadow);
+  font: 550 .73rem/1.15 var(--ui); color: rgba(242, 236, 222, .88);
+}
+#game:not(.touch-enabled) .hud .look-hint > div { padding: 0 11px; }
+#game:not(.touch-enabled) .hud .look-hint button {
+  min-height: 30px; border-left: 1px solid rgba(236, 226, 202, .14);
+}
+#game:not(.touch-enabled) .hud #look-hint-adjust {
+  background: transparent; color: #e9c98d; padding-inline: 10px;
+}
+#game:not(.touch-enabled) .hud #look-hint-adjust:hover { background: rgba(233, 201, 141, .12); }
+#game:not(.touch-enabled) .hud #look-hint-adjust kbd {
+  border-radius: 3px; border: 1px solid rgba(233, 201, 141, .35); background: rgba(255, 255, 255, .06);
+  color: #f2dca8; height: 16px; min-width: 18px; font-size: .62rem;
+}
+#game:not(.touch-enabled) .hud #look-hint-dismiss { min-width: 30px; font-size: 16px; color: rgba(242, 236, 222, .7); }
+#game:not(.touch-enabled) .hud .hud-notices:has(#toast:not([hidden])) #look-hint { display: none; }
+
+#game:not(.touch-enabled) .hud .hud-notices #toast {
+  top: calc(var(--pad) + 2px);
+  padding: 9px 16px 10px;
+  border: 1px solid rgba(236, 226, 202, .20); border-left: 2.5px solid var(--ancient-brass, #bfa072);
+  border-radius: 10px;
+  background: rgba(14, 18, 22, .62); backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow: 0 10px 28px rgba(4, 8, 12, .28);
+  text-align: center;
+}
+#game:not(.touch-enabled) .hud #toast #toast-kind {
+  color: #e6c588; font-size: .64rem; letter-spacing: .16em;
+}
+#game:not(.touch-enabled) .hud #toast #toast-title {
+  font-size: clamp(.98rem, 1.35cqw, 1.18rem); margin-top: 2px;
+}
+#game:not(.touch-enabled) .hud #toast #toast-body {
+  color: rgba(232, 226, 210, .82); font-size: .72rem; margin-top: 3px;
+}
+
+/* 4. 左下角：圆角暗玻璃小地图 + 极简 5 项底栏提示 */
+#game:not(.touch-enabled) .hud .hud-bottom-left {
+  bottom: calc(var(--pad) + 24px);
+}
+#game:not(.touch-enabled) .hud .minimap {
+  border: 1px solid rgba(236, 226, 202, .26);
+  border-radius: 10px;
+  box-shadow: 0 8px 26px rgba(6, 10, 14, .32);
+}
+#game:not(.touch-enabled) .hud .minimap::after {
+  border: 1px solid rgba(10, 16, 20, .38); border-radius: 9px;
+}
+#game:not(.touch-enabled) .hud .north,
+#game:not(.touch-enabled) .hud .map-key,
+#game:not(.touch-enabled) .hud #radar-scale {
+  border-radius: 5px;
+  background: rgba(12, 16, 20, .58);
+  backdrop-filter: blur(6px);
+}
+#game:not(.touch-enabled) .hud .desktop-controls {
+  gap: 12px;
+  color: rgba(242, 236, 222, .74);
+  font-size: .70rem; font-weight: 540;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .65);
+  opacity: .84;
+  transition: opacity .16s ease;
+}
+#game:not(.touch-enabled) .hud .desktop-controls:hover { opacity: 1; }
+#game:not(.touch-enabled) .hud .desktop-controls .hint-extra { display: none; }
+#game:not(.touch-enabled) .hud .desktop-controls kbd {
+  height: 17px; min-width: 17px; padding: 0 4px;
+  border: 1px solid rgba(236, 226, 202, .28); border-radius: 4px;
+  background: rgba(14, 18, 22, .42); backdrop-filter: blur(8px);
+  font-size: .63rem; color: #f0e8d4;
+}
+
+/* 5. 底部中央：电影字幕式轻磨砂导览浮卡 */
+#game:not(.touch-enabled) .hud .hud-notices #radio-message {
+  bottom: var(--pad);
+  max-width: min(44cqw, 460px);
+  padding: 8px 14px 8px 9px; gap: 10px;
+  border: 1px solid var(--hud-border); border-radius: 10px;
+  background: rgba(14, 18, 22, .56); backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow: 0 8px 26px rgba(6, 10, 14, .26);
+}
+#game:not(.touch-enabled) .hud #radio-message .radio-portrait {
+  align-self: center; width: 40px; height: 40px; min-height: 40px;
+  border: 1px solid rgba(236, 226, 202, .24); border-left-width: 1px; border-radius: 7px;
+}
+#game:not(.touch-enabled) .hud #radio-message > div { padding-block: 0; }
+#game:not(.touch-enabled) .hud #radio-message #radio-person {
+  font-size: .78rem; color: #e8be82;
+}
+#game:not(.touch-enabled) .hud #radio-message #radio-line {
+  font-size: .80rem; line-height: 1.42; color: rgba(244, 239, 226, .92);
+}
+#game:not(.touch-enabled) .hud #radio-message .radio-ai-cue {
+  font-size: .60rem; padding: 1px 6px; border-radius: 999px;
+  border-color: rgba(232, 190, 130, .32); background: rgba(232, 190, 130, .10);
+}
+#game:not(.touch-enabled) .hud .hud-notices #interaction {
+  border: 1px solid rgba(236, 226, 202, .28); border-radius: 999px;
+  padding: 6px 14px; background: rgba(14, 18, 22, .62); backdrop-filter: blur(14px);
+  font-size: .78rem;
+}
+#game:not(.touch-enabled) .hud #interaction kbd {
+  border-radius: 4px;
+}
+
+/* 6. 右下角：通透圆角驾驶仪表 */
+#game:not(.touch-enabled) .hud .hud-bottom-right {
+  width: clamp(148px, 15.2cqw, 204px);
+  padding: 10px 14px 9px;
+  border: 1px solid var(--hud-border); border-radius: 12px;
+  background: rgba(14, 18, 22, .46); backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--hud-shadow);
+}
+#game:not(.touch-enabled) .hud .speed strong {
+  font-size: clamp(2.15rem, 4.1cqw, 3.6rem);
+}
+#game:not(.touch-enabled) .hud .speed span {
+  font-size: .70rem;
+}
 @container stage (max-width: 720px) {
   .hud .rest-dock { padding: 10px 12px; gap: 7px; }
   .hud .rest-btn kbd { display: none; }

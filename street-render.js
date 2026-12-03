@@ -22,22 +22,28 @@
 
     const presets = {
       day: {
-        zenith: [.14, .44, 1.08], horizon: [1.05, 1.24, 1.42], ground: [.20, .23, .25],
-        sunColor: [12.5, 10.6, 8.2], sunLon: .68, sunLat: .24, sunSharp: 165,
-        cloudTop: [2.35, 2.28, 2.15], cloudBase: [.58, .70, .86], cloudGain: 1.0,
-        facade: [.72, .68, .62], windowCol: [.45, .74, 1.08], windowBoost: 1.15,
+        zenith: [.10, .38, 1.06], midSky: [.42, .72, 1.18], horizon: [1.14, 1.26, 1.38],
+        ground: [.22, .24, .23], waterBounce: [.18, .34, .40],
+        sunColor: [14.5, 11.8, 8.6], mieTint: [1.55, 1.28, .88], sunLon: .68, sunLat: .24, sunSharp: 175,
+        cloudTop: [2.65, 2.52, 2.34], cloudBase: [.48, .62, .80], cloudGain: 1.05,
+        facade: [.70, .65, .58], eaveCol: [.22, .25, .29], windowCol: [.42, .72, 1.12], windowBoost: 1.25,
+        lanternCol: [1.2, .82, .45], lanternBoost: 0.15,
       },
       dusk: {
-        zenith: [.14, .26, .64], horizon: [1.95, .92, .44], ground: [.14, .16, .20],
-        sunColor: [15.5, 6.4, 2.2], sunLon: .68, sunLat: .08, sunSharp: 110,
-        cloudTop: [2.45, 1.35, .72], cloudBase: [.34, .30, .44], cloudGain: .95,
-        facade: [.44, .37, .35], windowCol: [3.4, 2.05, .82], windowBoost: 2.1,
+        zenith: [.11, .22, .58], midSky: [.42, .38, .62], horizon: [2.15, .94, .42],
+        ground: [.14, .14, .18], waterBounce: [.32, .24, .26],
+        sunColor: [18.0, 6.8, 2.1], mieTint: [2.35, 1.02, .38], sunLon: .68, sunLat: .075, sunSharp: 120,
+        cloudTop: [2.85, 1.42, .68], cloudBase: [.28, .25, .42], cloudGain: 1.0,
+        facade: [.40, .33, .31], eaveCol: [.15, .15, .20], windowCol: [4.2, 2.35, .86], windowBoost: 2.35,
+        lanternCol: [5.4, 2.15, .62], lanternBoost: 1.45,
       },
       night: {
-        zenith: [.025, .065, .18], horizon: [.12, .21, .36], ground: [.045, .065, .10],
-        sunColor: [1.25, 1.55, 2.25], sunLon: .25, sunLat: .28, sunSharp: 150,
-        cloudTop: [.16, .24, .38], cloudBase: [.04, .07, .13], cloudGain: .42,
-        facade: [.11, .14, .20], windowCol: [3.8, 2.25, .92], windowBoost: 2.5,
+        zenith: [.018, .050, .155], midSky: [.048, .098, .23], horizon: [.12, .20, .35],
+        ground: [.042, .058, .092], waterBounce: [.065, .11, .17],
+        sunColor: [1.45, 1.75, 2.55], mieTint: [.32, .44, .72], sunLon: .25, sunLat: .28, sunSharp: 160,
+        cloudTop: [.16, .24, .40], cloudBase: [.032, .058, .115], cloudGain: .45,
+        facade: [.09, .12, .18], eaveCol: [.04, .06, .10], windowCol: [4.6, 2.55, .95], windowBoost: 2.8,
+        lanternCol: [6.2, 2.45, .72], lanternBoost: 2.2,
       },
     };
     const P = presets[kind] || presets.day;
@@ -47,55 +53,77 @@
       const b = Math.sin(u * 25.132 - v * 18.85 + 2.3) * .5;
       const c = Math.cos(u * 50.265 + v * 31.41 - .7) * .25;
       const d = Math.sin(u * 87.96 - v * 56.5 + 1.7) * .12;
-      return (a + b + c + d) * .5 + .5;
+      const e = Math.cos(u * 150.8 + v * 94.2 - 1.9) * .06;
+      return (a + b + c + d + e) * .5 + .5;
     }
 
     for (let y = 0; y < height; y++) {
       const latitude = (y + .5) / height - .5;
-      const skyFade = Math.pow(D.clamp(latitude * 2.35, 0, 1), .66);
-      const cloudBand = latitude > .035 && latitude < .44
-        ? Math.sin(D.clamp((latitude - .035) / .405, 0, 1) * Math.PI)
+      const elev = D.clamp(latitude * 2.0, 0, 1);
+      const rayleighMid = Math.pow(elev, .48);
+      const rayleighTop = Math.pow(elev, 1.35);
+      const cloudBand = latitude > .032 && latitude < .46
+        ? Math.sin(D.clamp((latitude - .032) / .428, 0, 1) * Math.PI)
         : 0;
       const dLat = latitude - P.sunLat;
       const dLat2 = dLat * dLat * 4.0;
-      const horizonGlow = Math.exp(-20.0 * Math.abs(latitude - .008)) * (kind === 'dusk' ? .76 : .28);
-      const groundFactor = latitude < -.046 ? (.68 + .92 * Math.exp(11 * (latitude + .046))) : 0;
+      const horizonGlow = Math.exp(-22.0 * Math.abs(latitude - .006)) * (kind === 'dusk' ? .88 : kind === 'day' ? .34 : .26);
+      const groundFactor = latitude < -.044 ? (.58 + .95 * Math.exp(9.5 * (latitude + .044))) : 0;
       for (let x = 0; x < width; x++) {
         const longitude = (x + .5) / width;
         const dLon = Math.min(Math.abs(longitude - P.sunLon), 1 - Math.abs(longitude - P.sunLon));
         const sunDist2 = dLon * dLon * 9.0 + dLat2;
         const sunDisk = Math.exp(-P.sunSharp * sunDist2);
-        const sunHalo = Math.exp(-14.0 * sunDist2) * .36;
+        const sunHalo = Math.exp(-13.0 * sunDist2) * .42;
+        const mieScatter = Math.exp(-3.4 * sunDist2) * (kind === 'dusk' ? .55 : .24);
         const block = Math.floor(longitude * roofs.length);
         const lot = longitude * roofs.length - block;
-        const terrace = .049 * Math.sin(longitude * Math.PI * 6 + 1.2);
+        const terrace = .046 * Math.sin(longitude * Math.PI * 6 + 1.2) + .018 * Math.cos(longitude * Math.PI * 14 - .6);
         const landward = .5 - .5 * Math.cos((longitude - .5) * Math.PI * 2);
-        const roof = (roofs[block] + Math.max(0, terrace)) * (.18 + landward * 1.65);
-        const street = latitude > -.065 && latitude < roof && lot > .07 && lot < .94;
-        const windows = street && latitude > -.022 && Math.floor((latitude + .022) * 360) % 5 < 2
-          && Math.floor(longitude * 540) % 4 < 2 && roofStyles[block] > .42;
+        const roof = (roofs[block] + Math.max(0, terrace)) * (.16 + landward * 1.58);
+        const street = latitude > -.062 && latitude < roof && lot > .06 && lot < .95;
+        const isEave = street && latitude > roof - .014;
+        const windows = street && !isEave && latitude > -.024 && Math.floor((latitude + .024) * 360) % 5 < 2
+          && Math.floor(longitude * 540) % 4 < 2 && roofStyles[block] > .40;
+        const lanternRow = street && !isEave && latitude > -.036 && latitude < -.018
+          && Math.floor(longitude * 420) % 6 === 2 && roofStyles[block] > .28;
         let cloudCov = 0;
         let cloudLit = .5;
+        let silverLining = 0;
         if (!street && cloudBand > .01) {
-          const n = cloudFbm(longitude, latitude * 2.2);
-          cloudCov = D.clamp((n - .54) * 3.1, 0, 1) * cloudBand * P.cloudGain;
+          const n = cloudFbm(longitude, latitude * 2.25);
+          cloudCov = D.clamp((n - .52) * 3.25, 0, 1) * cloudBand * P.cloudGain;
           if (cloudCov > .005) {
-            cloudLit = D.clamp(.35 + Math.exp(-5.0 * sunDist2) * .65 + (latitude - .08) * 1.4, 0, 1);
+            const sunProx = Math.exp(-4.5 * sunDist2);
+            cloudLit = D.clamp(.30 + sunProx * .72 + (latitude - .07) * 1.45, 0, 1);
+            silverLining = sunProx * (1.0 - cloudCov * .65) * cloudCov * 1.45;
           }
         }
+        const waterSide = D.clamp(1.0 - landward * 1.35, 0, 1);
         const offset = (y * width + x) * 4;
         for (let channel = 0; channel < 3; channel++) {
-          let value = latitude < -.046
-            ? P.ground[channel] * groundFactor
-            : P.horizon[channel] + (P.zenith[channel] - P.horizon[channel]) * skyFade;
+          let value;
+          if (latitude < -.044) {
+            const baseG = P.ground[channel] * (1 - waterSide * .55) + P.waterBounce[channel] * waterSide * .55;
+            const cityBounce = P.lanternCol[channel] * P.lanternBoost * .035 * (1 - waterSide) * Math.exp(6.0 * (latitude + .044));
+            value = baseG * groundFactor + cityBounce;
+          } else {
+            const lowToMid = P.horizon[channel] + (P.midSky[channel] - P.horizon[channel]) * rayleighMid;
+            value = lowToMid + (P.zenith[channel] - lowToMid) * rayleighTop;
+          }
           if (!street) {
+            value += mieScatter * P.mieTint[channel];
             if (cloudCov > .005) {
               const cCol = P.cloudBase[channel] + (P.cloudTop[channel] - P.cloudBase[channel]) * cloudLit;
-              value = value * (1 - cloudCov * .78) + cCol * cloudCov * .78;
+              value = value * (1 - cloudCov * .80) + (cCol + silverLining * P.mieTint[channel]) * cloudCov * .80;
             }
-            value += (sunDisk + sunHalo) * P.sunColor[channel] + horizonGlow * P.horizon[channel] * .45;
+            value += (sunDisk + sunHalo) * P.sunColor[channel] + horizonGlow * P.horizon[channel] * .44;
+          } else if (lanternRow && P.lanternBoost > .2) {
+            value = P.lanternCol[channel] * (.75 + .5 * roofStyles[block]) * P.lanternBoost;
           } else if (windows) {
             value = P.windowCol[channel] * (.68 + .55 * roofStyles[block]) * P.windowBoost;
+          } else if (isEave) {
+            value = P.eaveCol[channel] * (.85 + roofStyles[block] * .25);
           } else {
             value = P.facade[channel] * (.76 + roofStyles[block] * .32);
           }
@@ -250,7 +278,7 @@
       }
       const roadSsr = surfaceKind === 'road' && D.roadScreenReflect(display, state, compact);
       const eligible = high && surfaceKind && !state.sheltered && camera.position.y > .1 &&
-        (surfaceKind === 'water' || (state.wetness > .17 && !roadSsr));
+        (surfaceKind === 'water' || (state.wetness > .34 && !roadSsr));
       reflection.strength.value = 0;
       reflection.waterStrength.value = 0;
       if (!eligible) {

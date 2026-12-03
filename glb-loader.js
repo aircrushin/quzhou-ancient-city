@@ -47,18 +47,80 @@
     return { array: out, itemSize, normalized: Boolean(acc.normalized) };
   }
 
-  function buildMaterial(matDef) {
+  const WRAP_MODES = { 33071: T.ClampToEdgeWrapping, 33648: T.MirroredRepeatWrapping, 10497: T.RepeatWrapping };
+  const FILTER_MODES = {
+    9728: T.NearestFilter, 9729: T.LinearFilter,
+    9984: T.NearestMipmapNearestFilter, 9985: T.LinearMipmapNearestFilter,
+    9986: T.NearestMipmapLinearFilter, 9987: T.LinearMipmapLinearFilter,
+  };
+
+  function createTextureResolver(gltf, bin) {
+    const texCache = new Map();
+    return function resolveTexture(info, isSRGB) {
+      if (!info || info.index === undefined) return null;
+      const key = info.index + ':' + (isSRGB ? 'srgb' : 'lin');
+      if (texCache.has(key)) return texCache.get(key);
+      const texDef = gltf.textures?.[info.index];
+      if (!texDef || texDef.source === undefined) return null;
+      const imgDef = gltf.images?.[texDef.source];
+      if (!imgDef) return null;
+      const tex = new T.Texture();
+      tex.flipY = false;
+      tex.colorSpace = isSRGB ? T.SRGBColorSpace : T.NoColorSpace;
+      const sampler = texDef.sampler !== undefined ? gltf.samplers?.[texDef.sampler] : null;
+      tex.wrapS = WRAP_MODES[sampler?.wrapS] ?? T.RepeatWrapping;
+      tex.wrapT = WRAP_MODES[sampler?.wrapT] ?? T.RepeatWrapping;
+      tex.magFilter = FILTER_MODES[sampler?.magFilter] ?? T.LinearFilter;
+      tex.minFilter = FILTER_MODES[sampler?.minFilter] ?? T.LinearMipmapLinearFilter;
+      tex.anisotropy = 8;
+      texCache.set(key, tex);
+
+      let blobUrl = null;
+      let srcUrl = imgDef.uri || null;
+      if (!srcUrl && imgDef.bufferView !== undefined) {
+        const bv = gltf.bufferViews[imgDef.bufferView];
+        if (bv) {
+          const slice = new Uint8Array(bin.buffer, bin.byteOffset + (bv.byteOffset || 0), bv.byteLength);
+          const blob = new Blob([slice], { type: imgDef.mimeType || 'image/png' });
+          blobUrl = URL.createObjectURL(blob);
+          srcUrl = blobUrl;
+        }
+      }
+      if (srcUrl) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          tex.image = img;
+          tex.needsUpdate = true;
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+        };
+        img.onerror = () => {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+        };
+        img.src = srcUrl;
+      }
+      return tex;
+    };
+  }
+
+  function buildMaterial(matDef, resolveTexture) {
     const pbr = matDef?.pbrMetallicRoughness || {};
     const base = pbr.baseColorFactor || [1, 1, 1, 1];
     const emissive = matDef?.emissiveFactor || [0, 0, 0];
     const emissiveStrength = matDef?.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1.0;
     const clearcoatExt = matDef?.extensions?.KHR_materials_clearcoat;
     const transparent = matDef?.alphaMode === 'BLEND' || base[3] < 0.99;
+    const alphaTest = matDef?.alphaMode === 'MASK' ? (matDef.alphaCutoff ?? 0.5) : 0;
     const baseColor = new T.Color().setRGB(base[0], base[1], base[2], T.SRGBColorSpace);
     const emissiveColor = new T.Color().setRGB(emissive[0], emissive[1], emissive[2], T.SRGBColorSpace);
     const roughness = pbr.roughnessFactor ?? 0.5;
     const metalness = pbr.metallicFactor ?? 0.0;
     const isMatteArch = roughness >= 0.65 && metalness < 0.2;
+    const map = resolveTexture?.(pbr.baseColorTexture, true) || null;
+    const normalMap = resolveTexture?.(matDef?.normalTexture, false) || null;
+    const mrMap = resolveTexture?.(pbr.metallicRoughnessTexture, false) || null;
+    const aoMap = resolveTexture?.(matDef?.occlusionTexture, false) || null;
+    const emissiveMap = resolveTexture?.(matDef?.emissiveTexture, true) || null;
     const common = {
       name: matDef?.name || '',
       color: baseColor,
@@ -68,10 +130,26 @@
       emissiveIntensity: emissiveStrength,
       transparent,
       opacity: base[3] ?? 1.0,
+      alphaTest,
       depthWrite: !transparent,
       side: matDef?.doubleSided ? T.DoubleSide : T.FrontSide,
-      envMapIntensity: isMatteArch ? 0.36 : 1.35,
+      envMapIntensity: isMatteArch ? 0.38 : 1.35,
     };
+    if (map) common.map = map;
+    if (normalMap) {
+      common.normalMap = normalMap;
+      const ns = matDef.normalTexture?.scale ?? 1.0;
+      common.normalScale = new T.Vector2(ns, ns);
+    }
+    if (mrMap) {
+      common.roughnessMap = mrMap;
+      common.metalnessMap = mrMap;
+    }
+    if (aoMap) {
+      common.aoMap = aoMap;
+      common.aoMapIntensity = matDef.occlusionTexture?.strength ?? 1.0;
+    }
+    if (emissiveMap) common.emissiveMap = emissiveMap;
     if (clearcoatExt && T.MeshPhysicalMaterial) {
       return new T.MeshPhysicalMaterial({
         ...common,
@@ -103,7 +181,8 @@
     }
     if (!gltf || !bin) throw new Error('Incomplete GLB chunks');
 
-    const materials = (gltf.materials || []).map(buildMaterial);
+    const resolveTexture = createTextureResolver(gltf, bin);
+    const materials = (gltf.materials || []).map(m => buildMaterial(m, resolveTexture));
     const meshRecords = (gltf.meshes || []).map(meshDef => {
       const primitives = (meshDef.primitives || []).map(prim => {
         const geo = new T.BufferGeometry();

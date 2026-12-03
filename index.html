@@ -33,15 +33,16 @@
     })();
   </script>
   <link rel="stylesheet" href="style.css?v=27">
-  <link rel="stylesheet" href="interface.css?v=25">
+  <link rel="stylesheet" href="interface.css?v=26">
   <link rel="stylesheet" href="mobile-ui.css?v=1">
+  <link rel="stylesheet" href="ai-guide.css?v=6">
   <script defer src="three.min.js"></script>
-  <script defer src="glb-loader.js?v=7"></script>
+  <script defer src="glb-loader.js?v=8"></script>
   <script defer src="quzhou-roads.js?v=2"></script>
-  <script defer src="quzhou-landmarks.js?v=6"></script>
+  <script defer src="quzhou-landmarks.js?v=7"></script>
   <script defer src="quzhou-atlas.js?v=3"></script>
-  <script defer src="world.js?v=38"></script>
-  <script defer src="district-architecture.js?v=14"></script>
+  <script defer src="world.js?v=40"></script>
+  <script defer src="district-architecture.js?v=15"></script>
   <script defer src="warehouse.js?v=5"></script>
   <script defer src="coast.js?v=5"></script>
   <script defer src="port-detail.js?v=6"></script>
@@ -49,22 +50,25 @@
   <script defer src="night-market.js?v=13"></script>
   <script defer src="boulevard-art.js?v=17"></script>
   <script defer src="promenade-art.js?v=15"></script>
-  <script defer src="vehicles.js?v=39"></script>
+  <script defer src="vehicles.js?v=40"></script>
   <script defer src="concept-car.js?v=4"></script>
   <script defer src="upgrades.js?v=1"></script>
   <script defer src="boat-art.js?v=7"></script>
   <script defer src="marine.js?v=15"></script>
-  <script defer src="look.js?v=21"></script>
-  <script defer src="street-render.js?v=21"></script>
+  <script defer src="look.js?v=23"></script>
+  <script defer src="street-render.js?v=23"></script>
   <script defer src="navigation.js?v=18"></script>
   <script defer src="english.js?v=21"></script>
   <script defer src="language.js?v=1"></script>
-  <script defer src="taxi.js?v=8"></script>
+  <script defer src="taxi.js?v=9"></script>
   <script defer src="traffic.js?v=4"></script>
-  <script defer src="sim.js?v=45"></script>
+  <script defer src="sim.js?v=48"></script>
   <script defer src="touch.js?v=24"></script>
   <script defer src="mobile-ui.js?v=2"></script>
-  <script defer src="game.js?v=42"></script>
+  <script defer src="ai-agent-server.js?v=2"></script>
+  <script defer src="ai-postcard.js?v=1"></script>
+  <script defer src="ai-guide.js?v=6"></script>
+  <script defer src="game.js?v=45"></script>
 </head>
 <body>
   <main id="game" aria-label="衢州古城">
@@ -155,6 +159,12 @@
             <div id="job-meta" class="job-meta mono"></div>
             <div id="taxi-stats" class="taxi-stats" hidden><span id="taxi-trips">0 单</span><span id="taxi-earned">¥0</span><span id="taxi-fare">空车</span></div>
           </div>
+          <div id="ai-itinerary-hud" class="ai-itinerary-hud" hidden aria-live="polite">
+            <div class="ai-itin-hud-top"><span id="ai-itin-hud-title">行旅路线</span><span id="ai-itin-hud-save" class="ai-itin-hud-save"></span></div>
+            <div class="ai-itin-hud-stop"><strong id="ai-itin-hud-stop-name"></strong><span id="ai-itin-hud-dist" class="mono"></span></div>
+            <div class="ai-itin-hud-bar" aria-hidden="true"><i id="ai-itin-hud-fill"></i></div>
+            <div class="ai-itin-hud-actions"><button id="ai-itin-hud-drive" class="primary" type="button" hidden>召车出发</button><button id="ai-itin-hud-tp" type="button">直达本站</button><button id="ai-itin-hud-next" type="button">切下一站</button><button id="ai-itin-hud-open" type="button">打开手札</button></div>
+          </div>
         </div>
         <div class="hud-bottom-left">
           <button id="map-button" class="minimap" aria-label="打开城市地图" aria-keyshortcuts="M">
@@ -164,7 +174,7 @@
       </div>
       <div class="hud-trailing">
         <div class="hud-right">
-          <div class="balance"><button id="hud-photo-btn" class="hud-photo-btn" type="button" data-open="photo" aria-label="打开拍照模式" aria-keyshortcuts="P"><kbd>P</kbd><span>拍照</span></button><button id="hud-workshop-btn" class="hud-garage-btn" type="button" data-open="workshop" aria-label="打开改装工坊" aria-keyshortcuts="G"><kbd>G</kbd><span>改装工坊</span></button><strong id="cash" class="mono" aria-label="现金">¥320</strong><button id="pause-button" class="icon-btn" data-open="pause" aria-label="暂停游戏" aria-keyshortcuts="Escape"><span class="pause-mark" aria-hidden="true"></span></button></div>
+          <div class="balance"><button id="hud-ai-btn" class="hud-ai-btn" type="button" data-open="ai" aria-label="打开南孔灵枢伴游手札" aria-keyshortcuts="I"><kbd>I</kbd><span class="hud-ai-seal" aria-hidden="true">枢</span><span>南孔伴游</span><i class="hud-ai-dot" aria-hidden="true"></i></button><button id="hud-photo-btn" class="hud-photo-btn" type="button" data-open="photo" aria-label="打开拍照模式" aria-keyshortcuts="P"><kbd>P</kbd><span>拍照</span></button><button id="hud-workshop-btn" class="hud-garage-btn" type="button" data-open="workshop" aria-label="打开改装工坊" aria-keyshortcuts="G"><kbd>G</kbd><span>改装工坊</span></button><strong id="cash" class="mono" aria-label="现金">¥320</strong><button id="pause-button" class="icon-btn" data-open="pause" aria-label="暂停游戏" aria-keyshortcuts="Escape"><span class="pause-mark" aria-hidden="true"></span></button></div>
         </div>
         <div class="hud-drive-stack">
           <div id="drift-hud" class="drift-hud" hidden aria-live="polite">
@@ -201,11 +211,12 @@
         </div>
         <div id="toast" class="toast" role="status" hidden><span id="toast-kind"></span><strong id="toast-title"></strong><small id="toast-body"></small></div>
         <div id="interaction" class="interaction" hidden><kbd>E</kbd><span></span></div>
-        <div id="radio-message" class="radio-message" role="status" aria-atomic="true" hidden><span class="radio-portrait" aria-hidden="true"></span><div><span id="radio-person"></span><p id="radio-line"></p></div></div>
+        <div id="radio-message" class="radio-message" role="button" tabindex="0" title="点击打开南孔灵枢伴游手札 (快捷键 I)" aria-atomic="true" hidden><span class="radio-portrait" aria-hidden="true"></span><div><div class="radio-head"><span id="radio-person"></span><em class="radio-ai-cue">随行问路 · I</em></div><p id="radio-line"></p></div></div>
       </div>
       <div class="desktop-controls" aria-label="操作提示">
-        <span><svg viewBox="0 0 16 20" fill="none" aria-hidden="true"><rect x="2.5" y="1.5" width="11" height="17" rx="5.5"/><path d="M8 3v5"/></svg>鼠标环视</span>
-        <span><kbd>C</kbd>机位</span><span class="desktop-interact"><kbd>E</kbd>交互</span><span class="desktop-drive-only"><kbd>H</kbd>鸣笛</span><span class="desktop-car-only"><kbd>L</kbd>车灯</span><span><kbd>F</kbd>寻景</span><span><kbd>T</kbd>声景</span><span><kbd>Z</kbd>憩息</span><span class="desktop-walk-only"><kbd>V</kbd>召车</span><span><kbd>P</kbd>拍照</span><span><kbd>N</kbd>昼夜</span><span><kbd>X</kbd>天气</span><span><kbd>G</kbd>工坊</span><span><kbd>M</kbd>地图</span>
+        <span><svg viewBox="0 0 16 20" fill="none" aria-hidden="true"><rect x="2.5" y="1.5" width="11" height="17" rx="5.5"/><path d="M8 3v5"/></svg>环视</span>
+        <span><kbd>I</kbd>AI伴游</span><span class="desktop-interact"><kbd>E</kbd>交互</span><span><kbd>P</kbd>拍照</span><span><kbd>M</kbd>地图</span>
+        <span class="hint-extra"><kbd>C</kbd>机位</span><span class="desktop-drive-only hint-extra"><kbd>H</kbd>鸣笛</span><span class="desktop-car-only hint-extra"><kbd>L</kbd>车灯</span><span class="hint-extra"><kbd>F</kbd>寻景</span><span class="hint-extra"><kbd>T</kbd>声景</span><span class="hint-extra"><kbd>Z</kbd>憩息</span><span class="desktop-walk-only hint-extra"><kbd>V</kbd>召车</span><span class="hint-extra"><kbd>N</kbd>昼夜</span><span class="hint-extra"><kbd>X</kbd>天气</span><span class="hint-extra"><kbd>G</kbd>工坊</span>
       </div>
       <div class="vignette-bars" aria-hidden="true"><i></i><i></i></div>
       <div id="rest-vignette-caption" class="rest-vignette-caption" role="status" aria-live="polite" hidden>
@@ -253,6 +264,7 @@
         </div>
         <div class="touch-actions">
           <div class="touch-quick-bar" role="group" aria-label="快捷操作">
+            <button type="button" id="touch-ai" data-touch-action="KeyI" aria-label="打开 AI 伴游"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M6 5h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="10.5" cy="11" r="1.2"/><circle cx="14" cy="11" r="1.2"/><circle cx="17.5" cy="11" r="1.2"/></svg><span data-touch-label>AI伴游</span></button>
             <button type="button" id="touch-summon" data-touch-action="KeyV" aria-label="一键召车"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M4.5 14.5 7 9h14l2.5 5.5v4.5h-2v-1.5h-15V19h-2z"/><circle cx="8.5" cy="15.5" r="1.3"/><circle cx="19.5" cy="15.5" r="1.3"/></svg><span data-touch-label>召车</span></button>
             <button type="button" id="touch-rest" data-touch-action="KeyZ" aria-label="休息模式"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M5 13h18M7 13v6M21 13v6M7.5 13l-.8-5h14.6l-.8 5"/></svg><span data-touch-label>憩息</span></button>
             <button type="button" id="touch-horn" data-touch-action="KeyH" aria-label="鸣笛" hidden><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M4.5 10h4.5l7.5-4.5v13L9 14H4.5z"/><path d="M19.5 9.2a4.5 4.5 0 0 1 0 5.6M22 6.8a7.8 7.8 0 0 1 0 10.4"/></svg><span data-touch-label>鸣笛</span></button>
@@ -455,6 +467,7 @@
             <button id="photo-reset-btn" class="quiet photo-btn" type="button">重置镜头</button>
             <button id="photo-hide-btn" class="quiet photo-btn" type="button"><kbd>H</kbd> 隐藏界面</button>
             <button id="photo-capture-btn" class="quiet photo-btn primary" type="button">拍摄保存 PNG</button>
+            <button id="photo-ai-postcard-btn" class="quiet photo-btn ai-accent" type="button"><span class="btn-seal-mark" aria-hidden="true">印</span>题诗明信片</button>
             <button class="quiet photo-btn" type="button" data-close><kbd>ESC</kbd> 退出</button>
           </div>
         </div>
@@ -475,6 +488,7 @@
             <div><dt><kbd>Z</kbd></dt><dd>随时进入休息模式（观景长椅就座 / 停车赏景，支持 1×/15×/60× 昼夜流光、B 氛围音、K 奉茶/听戏微镜头与 H 净屏，舆图「憩息」可直达长椅）</dd></div>
             <div><dt><kbd>H</kbd><kbd>L</kbd></dt><dd>鸣笛（行人避让 / 船艇汽笛）/ 手动切换车灯</dd></div>
             <div><dt><kbd>F</kbd><kbd>T</kbd><kbd>R</kbd><kbd>N</kbd><kbd>X</kbd></dt><dd>寻景 / 声景随身听 / 电台 / 昼夜 / 天气</dd></div>
+            <div><dt><kbd>I</kbd></dt><dd>打开「南孔灵枢」AI 空间伴游与调度智能体（语音/文字对话、OSM 顺路规划、实景操控与能力评估）</dd></div>
           </dl>
           <dl class="touch-guide">
             <div><dt>移动</dt><dd>按住圆盘边缘朝该方向走，也可在左下空白处按住拖动。推到圈外奔跑，右侧快捷栏可一键召车、拍照或进入工坊。</dd></div>
@@ -484,6 +498,188 @@
           </dl>
           <p class="guide-tip">在地图里切换自由探索与出租车接客模式，探索古城八景可解锁快速传送，收录 10 卷声景磁带后可按 T 随身回放，在夜市与马站底品尝三头一掌与烤饼可获得限时增益，也可赴孔庙行礼或登钟楼鸣钟，在拍照模式（P）可切换 4 组时段光线预设与车灯常亮，拍下 5 处滤镜明信片打卡。</p>
           <details class="model-credit"><summary>模型署名</summary><p>烂柯 RS 改编自 Car Concept。原型由 Unity Fan 设计，模型由 Eric Chadwick 制作，© 2024 Darmstadt Graphics Group GmbH。游戏版本重新减面、配色，并重新绑定车轮。</p><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">原始作品</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0 许可</a></details>
+        </div>
+      </div>
+    </section>
+
+    <section id="ai-panel" class="ai-overlay" role="dialog" aria-modal="false" aria-labelledby="ai-title" hidden>
+      <div id="ai-scrim" class="ai-scrim" aria-hidden="true"></div>
+      <div class="ai-drawer">
+        <div class="ai-header">
+          <div class="ai-brand">
+            <span class="ai-avatar" aria-hidden="true"><i class="ai-avatar-seal">枢</i></span>
+            <div class="ai-brand-copy">
+              <span class="ai-eyebrow">QUZHOU · 随行司南</span>
+              <h2 id="ai-title">南孔灵枢</h2>
+              <div class="ai-brand-meta">
+                <span id="ai-engine-badge" class="ai-engine-badge is-fallback">空间推演 · 在线</span>
+              </div>
+            </div>
+          </div>
+          <div class="ai-header-actions">
+            <button id="ai-tts-btn" class="ai-icon-btn" type="button" aria-pressed="false" title="开关语音导览播报">语音关</button>
+            <button class="ai-icon-btn" type="button" data-close><kbd>ESC</kbd> 收起</button>
+          </div>
+        </div>
+
+        <div id="ai-context-bar" class="ai-context-bar" aria-label="当前实时空间感知状态"></div>
+
+        <div class="ai-tabs" role="tablist" aria-label="AI 伴游功能切换">
+          <button class="ai-tab" type="button" role="tab" data-ai-tab="chat" aria-selected="true">对话伴游</button>
+          <button class="ai-tab" type="button" role="tab" data-ai-tab="eval" aria-selected="false">能力评估 <span id="ai-eval-count" class="ai-tab-count">0</span></button>
+          <button class="ai-tab" type="button" role="tab" data-ai-tab="config" aria-selected="false">模型配置</button>
+        </div>
+
+        <div id="ai-pane-chat" class="ai-pane" role="tabpanel">
+          <div id="ai-itin-card" class="ai-itin-card" hidden></div>
+          <div id="ai-messages" class="ai-messages" aria-live="polite"></div>
+          <div id="ai-prompts" class="ai-prompts" aria-label="一键演示场景">
+            <button class="ai-prompt-chip" type="button" data-ai-prompt="帮我规划一条晚上雨后看水亭门夜景、逛马站底吃小吃、再去孔氏南宗家庙感受礼乐的顺路路线"><em>夜游</em><span>雨后水亭顺路</span></button>
+            <button class="ai-prompt-chip" type="button" data-ai-prompt="直接带我去水亭门城楼，切换夜晚放一盏祈福孔明灯并开启婺剧听戏"><em>民俗</em><span>放灯听婺剧</span></button>
+            <button class="ai-prompt-chip" type="button" data-ai-prompt="帮我接一单从孔氏南宗家庙去马站底美食街的出租车特色专车单"><em>专车</em><span>南孔至马站底</span></button>
+            <button class="ai-prompt-chip" type="button" data-ai-prompt="我现在在哪？介绍一下周围最近的地标历史典故并推荐下一站"><em>舆图</em><span>周边定位典故</span></button>
+            <button class="ai-prompt-chip is-featured" type="button" data-ai-prompt="为眼前的衢州古城实景生成一张水亭夜金风格的AI题诗文创明信片并做美学评图"><em>题诗</em><span>定格实景 · 制水亭夜金明信片</span><i class="ai-prompt-arrow" aria-hidden="true"></i></button>
+          </div>
+          <div class="ai-composer">
+            <button id="ai-mic-btn" class="ai-mic-btn" type="button" title="语音输入指令（Chrome/Edge）" aria-label="语音输入"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="7" y="2.5" width="6" height="9.5" rx="3" stroke="currentColor" stroke-width="1.45"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.8M7.2 17.8h5.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg></button>
+            <input id="ai-input" class="ai-input" type="text" autocomplete="off" placeholder="问路、调时辰天气，或规划顺路行程…">
+            <button id="ai-send-btn" class="ai-send-btn" type="button">发送</button>
+          </div>
+        </div>
+
+        <div id="ai-pane-eval" class="ai-pane" role="tabpanel" hidden>
+          <div class="ai-eval-body">
+            <div id="ai-kpi-grid" class="ai-kpi-grid"></div>
+            <div id="ai-eval-postcard-card" class="ai-eval-postcard-card" hidden></div>
+          </div>
+          <div class="ai-eval-actions">
+            <button id="ai-run-benchmark" type="button"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 3.2 12.5 8l-8 4.8V3.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>全链路评测</button>
+            <button id="ai-export-eval" type="button"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.8v7.4m0 0-3-3m3 3 3-3M3 12.8h10" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>导出 JSON</button>
+          </div>
+        </div>
+
+        <div id="ai-pane-config" class="ai-pane" role="tabpanel" hidden>
+          <div class="ai-config-body">
+            <div id="ai-server-status" class="ai-status-box">正在检测服务端大模型接入状态…</div>
+            <div class="ai-field">
+              <label for="ai-cfg-provider">模型提供方</label>
+              <select id="ai-cfg-provider">
+                <option value="auto">自动（优先服务端 .env，否则内置空间引擎）</option>
+                <option value="deepseek">DeepSeek (OpenAI 兼容)</option>
+                <option value="dashscope">通义千问 DashScope</option>
+                <option value="ark">火山方舟 Doubao</option>
+                <option value="openai">OpenAI</option>
+                <option value="minimax">MiniMax</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="anthropic">Anthropic Claude</option>
+                <option value="ollama">本地 Ollama</option>
+                <option value="fallback">内置空间推演引擎（免 Key）</option>
+              </select>
+            </div>
+            <div class="ai-field">
+              <label for="ai-cfg-key">API Key（可选，仅存本机浏览器）</label>
+              <input id="ai-cfg-key" type="password" autocomplete="off" placeholder="sk-…（留空则走服务端 .env 或本地空间引擎）">
+            </div>
+            <div class="ai-field">
+              <label for="ai-cfg-base">API Base URL</label>
+              <input id="ai-cfg-base" type="text" autocomplete="off" placeholder="https://api.deepseek.com/v1">
+            </div>
+            <div class="ai-field">
+              <label for="ai-cfg-model">模型名称</label>
+              <input id="ai-cfg-model" type="text" autocomplete="off" placeholder="deepseek-chat / qwen-plus / gpt-4o-mini">
+            </div>
+            <div class="ai-config-actions">
+              <button id="ai-cfg-save" class="primary" type="button">保存配置</button>
+              <button id="ai-cfg-test" type="button">测试连接</button>
+              <button id="ai-cfg-reset" type="button">恢复默认</button>
+            </div>
+            <div id="ai-cfg-result" class="ai-test-result" hidden></div>
+            <p class="ai-config-note">提示：部署在 GitHub Pages 等纯静态站时无需后端即可全功能运行；如使用 <code>node server.js</code> 或 Vercel，也可在 <code>.env</code> / 环境变量填入 <code>DEEPSEEK_API_KEY</code> / <code>DASHSCOPE_API_KEY</code> / <code>OPENAI_API_KEY</code>，无需在前端输入 Key。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="postcard-panel" class="postcard-overlay" role="dialog" aria-modal="true" aria-labelledby="postcard-title" hidden>
+      <div id="postcard-scrim" class="postcard-scrim" aria-hidden="true"></div>
+      <div class="postcard-modal">
+        <header class="postcard-header">
+          <div class="postcard-header-title">
+            <span class="postcard-seal-stamp" aria-hidden="true">印</span>
+            <div>
+              <span class="postcard-eyebrow">QUZHOU FOLIO · 宋韵实景题诗工坊</span>
+              <h2 id="postcard-title">南孔灵枢 · 明信片暗房</h2>
+            </div>
+          </div>
+          <div class="postcard-header-meta">
+            <span id="postcard-engine-pill" class="postcard-pill">诗画视觉引擎</span>
+            <span id="postcard-dim-pill" class="postcard-pill mono">1600×1040 PNG</span>
+            <button id="postcard-close-btn" class="ai-icon-btn" type="button"><kbd>ESC</kbd> 返回</button>
+          </div>
+        </header>
+
+        <div class="postcard-body">
+          <div class="postcard-stage">
+            <div class="postcard-preview-frame">
+              <img id="postcard-preview-img" alt="衢州古城 AI 实景题诗明信片预览">
+              <div id="postcard-loading" class="postcard-loading" hidden>
+                <i class="postcard-spinner" aria-hidden="true"></i>
+                <span>正在定格 3D 实景并执行多模态美学测光与 AI 题诗…</span>
+              </div>
+            </div>
+            <div class="postcard-style-bar" role="group" aria-label="切换明信片文创版式">
+              <span class="postcard-style-label">纸本版式</span>
+              <div class="postcard-style-tabs">
+                <button type="button" class="postcard-style-btn" data-postcard-style="song-xuan" aria-pressed="true"><i class="swatch swatch-xuan" aria-hidden="true"></i>宋韵宣纸</button>
+                <button type="button" class="postcard-style-btn" data-postcard-style="shuiting-gold" aria-pressed="false"><i class="swatch swatch-gold" aria-hidden="true"></i>水亭夜金</button>
+                <button type="button" class="postcard-style-btn" data-postcard-style="celadon-film" aria-pressed="false"><i class="swatch swatch-celadon" aria-hidden="true"></i>青瓷胶片</button>
+              </div>
+            </div>
+            <div id="postcard-gallery" class="postcard-gallery" aria-label="本次会话明信片画廊" hidden></div>
+          </div>
+
+          <aside class="postcard-sidebar">
+            <div class="postcard-sidebar-scroll">
+              <div class="postcard-card postcard-score-card">
+                <div class="postcard-score-head">
+                  <div class="postcard-score-total">
+                    <strong id="postcard-score-overall" class="mono">95</strong>
+                    <span>综合美学分</span>
+                  </div>
+                  <div class="postcard-score-bars">
+                    <div class="postcard-bar-row"><span>构图</span><div class="postcard-bar-track"><i id="postcard-score-comp-bar"></i></div><b id="postcard-score-comp-val" class="mono">94</b></div>
+                    <div class="postcard-bar-row"><span>光影</span><div class="postcard-bar-track"><i id="postcard-score-light-bar"></i></div><b id="postcard-score-light-val" class="mono">95</b></div>
+                    <div class="postcard-bar-row"><span>意境</span><div class="postcard-bar-track"><i id="postcard-score-mood-bar"></i></div><b id="postcard-score-mood-val" class="mono">96</b></div>
+                  </div>
+                </div>
+                <p id="postcard-critique" class="postcard-critique"></p>
+              </div>
+
+              <div class="postcard-card">
+                <div class="postcard-card-label"><span>实时像素测光遥测</span><span class="mono">160×90 Sobel</span></div>
+                <div id="postcard-telemetry" class="postcard-telemetry"></div>
+                <div id="postcard-location-meta" class="postcard-location-meta mono"></div>
+              </div>
+
+              <div class="postcard-card postcard-poem-card">
+                <div class="postcard-poem-top">
+                  <strong id="postcard-poem-title">水亭夜雨映灯华</strong>
+                  <span id="postcard-seal-badge" class="postcard-seal-badge">水亭夜韵</span>
+                </div>
+                <p id="postcard-poem-lines" class="postcard-poem-lines"></p>
+                <p id="postcard-caption" class="postcard-caption"></p>
+              </div>
+            </div>
+
+            <div class="postcard-actions">
+              <button id="postcard-download-btn" class="postcard-cta primary" type="button">下载 1600×1040 高清成片</button>
+              <div class="postcard-actions-row">
+                <button id="postcard-regen-btn" class="postcard-cta" type="button">再题一首</button>
+                <button id="postcard-recapture-btn" class="postcard-cta" type="button">重拍此景</button>
+                <button id="postcard-eval-btn" class="postcard-cta" type="button">能力评估</button>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
     </section>

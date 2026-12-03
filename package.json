@@ -2,9 +2,13 @@
   "name": "gat6-tideline-clone",
   "version": "1.0.0",
   "private": true,
-  "description": "衢州古城 · 水亭门与南孔圣地 3D 开放世界与出租车模拟网页游戏",
+  "description": "衢州古城 · 「南孔灵枢」3D 空间 AI 伴游智能体与多模态文创工坊（2026 衢州 Offmap-X Track E）",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "qa:ai": "node tools/qa_ai_guide.js",
+    "qa:ghpages": "node tools/qa_github_pages.js",
+    "qa:vercel": "node tools/qa_vercel_api.js",
+    "qa:vercel:live": "node tools/qa_vercel_api.js --live"
   }
 }

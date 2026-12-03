@@ -259,15 +259,16 @@
     rect(day, '#cebea18b', x - 4, y + h + 6, w + 8, 2);
   }
 
-  function panelMaterial(T, maps, spacing, nightMaterials, brightness, photo = null) {
-    const material = new T.MeshStandardMaterial({ ...maps, emissive: '#ffffff', emissiveIntensity: .22, roughness: .88, metalness: .04, envMapIntensity: .48 });
+  function panelMaterial(T, maps, spacing, nightMaterials, brightness, photo = null, wallNormal = null) {
+    const material = new T.MeshStandardMaterial({ ...maps, emissive: '#ffffff', emissiveIntensity: .22, roughness: .88, metalness: .04, envMapIntensity: .54 });
     const [stepX, stepY] = spacing;
     const districtStep = { value: new T.Vector2(stepX, stepY) };
-    material.customProgramCacheKey = () => photo ? 'district-panels-windows' : 'district-panels';
+    material.customProgramCacheKey = () => (photo ? 'district-panels-windows-v2' : 'district-panels-v2') + (wallNormal ? '-n' : '');
     material.onBeforeCompile = (shader, renderer) => {
       const varied = renderer.capabilities.isWebGL2;
       shader.uniforms.districtStep = districtStep;
-      shader.vertexShader = 'uniform vec2 districtStep;\n' + shader.vertexShader.replace('#include <uv_vertex>', `
+      if (wallNormal) shader.uniforms.districtWallNormal = { value: wallNormal };
+      shader.vertexShader = 'uniform vec2 districtStep;\nvarying vec3 vPanelWorld, vPanelNrm;\n' + shader.vertexShader.replace('#include <uv_vertex>', `
         #include <uv_vertex>
         #ifdef USE_INSTANCING
           vec2 panelSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
@@ -277,10 +278,29 @@
           ${varied ? 'vMapUv = uv * panelCount + floor(key * 61.0);' : 'vMapUv = (uv * panelCount + floor(fract(key) * 4.0)) * .25;'}
           vEmissiveMapUv = vMapUv;
         #endif
+      `).replace('#include <worldpos_vertex>', `
+        #include <worldpos_vertex>
+        vec4 pLocal = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          pLocal = instanceMatrix * pLocal;
+        #endif
+        vPanelWorld = (modelMatrix * pLocal).xyz;
+        vPanelNrm = inverseTransformDirection(normalize(transformedNormal), viewMatrix);
       `);
       if (varied) {
         // Keep the mip footprint continuous while each window picks its own weather, curtains and lighting.
         shader.fragmentShader = `
+          varying vec3 vPanelWorld, vPanelNrm;
+          ${wallNormal ? 'uniform sampler2D districtWallNormal;' : ''}
+          float panelHash(vec2 p) {
+            vec3 a = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
+            a += dot(a, a.yzx + 33.33);
+            return fract((a.x + a.y) * a.z);
+          }
+          float panelNoise(vec2 p) {
+            vec2 i = floor(p), f = fract(p), k = f * f * (3. - 2. * f);
+            return mix(mix(panelHash(i), panelHash(i + vec2(1., 0.)), k.x), mix(panelHash(i + vec2(0., 1.)), panelHash(i + 1.), k.x), k.y);
+          }
           vec2 districtTile(vec2 at) {
             vec3 hash = fract(floor(at.xyx) * vec3(.1031,.1030,.0973));
             hash += dot(hash, hash.yzx + 33.33);
@@ -290,8 +310,31 @@
             vec2 lookup = (districtTile(at) + clamp(fract(at), .01, .99)) * .25;
             return texture2DGradEXT(atlasImage, lookup, dFdx(at) * .25, dFdy(at) * .25);
           }
-        ` + shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= districtSample(map, vMapUv);')
-          .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= districtSample(emissiveMap, vEmissiveMapUv).rgb;');
+        ` + shader.fragmentShader.replace('#include <map_fragment>', `
+            vec4 wall = districtSample(map, vMapUv);
+            vec3 pFace = abs(normalize(vPanelNrm));
+            vec2 pWuv = pFace.x > pFace.z ? vPanelWorld.zy : vPanelWorld.xy;
+            float pWeather = .88 + .18 * panelNoise(pWuv * .19) + .06 * (panelNoise(vec2(pWuv.x * 1.35, pWuv.y * .20)) - .5);
+            float pBaseDamp = .78 + .22 * smoothstep(.25, 2.5, vPanelWorld.y);
+            float isGlassPane = 0.0;
+            wall.rgb *= pWeather * pBaseDamp;
+            diffuseColor *= wall;
+          `)
+          .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= districtSample(emissiveMap, vEmissiveMapUv).rgb;')
+          .replace('#include <roughnessmap_fragment>', `
+            #include <roughnessmap_fragment>
+            float pRN = panelNoise(vPanelWorld.xz * .36 + vPanelWorld.y * .28);
+            roughnessFactor = clamp(roughnessFactor * (.86 + .24 * pRN), .35, .98);
+          `)
+          .replace('#include <normal_fragment_maps>', `
+            #include <normal_fragment_maps>
+            ${wallNormal ? `
+            vec2 pGrit = texture2D(districtWallNormal, pWuv / 2.6).xy * 2.0 - 1.0;
+            vec3 pTx = transformDirection(pFace.x > pFace.z ? vec3(0,0,1) : vec3(1,0,0), viewMatrix);
+            vec3 pTy = transformDirection(vec3(0,1,0), viewMatrix);
+            normal = normalize(normal + (pTx * pGrit.x + pTy * pGrit.y) * .24 * (1.0 - isGlassPane));
+            ` : ''}
+          `);
         if (photo) {
           Object.assign(shader.uniforms, { districtWindows: { value: photo.image },
             districtWindowReady: photo.ready, districtOpening: { value: photo.opening } });
@@ -299,8 +342,8 @@
             uniform sampler2D districtWindows;
             uniform float districtWindowReady;
             uniform vec4 districtOpening;
-          ` + shader.fragmentShader.replace('diffuseColor *= districtSample(map, vMapUv);', `
-            vec4 wall = districtSample(map, vMapUv);
+          ` + shader.fragmentShader.replace(`float isGlassPane = 0.0;
+            wall.rgb *= pWeather * pBaseDamp;`, `
             vec2 photoLocal = (fract(vMapUv) - districtOpening.xy) / districtOpening.zw;
             vec2 dx = dFdx(vMapUv);
             vec2 dy = dFdy(vMapUv);
@@ -311,17 +354,15 @@
               vec2 portion = .397 / districtOpening.zw;
               vec2 coordinates = mod(districtTile(vMapUv),2.)*.5 + vec2(.052,.077) + photoLocal*.397;
               vec3 pane = texture2DGradEXT(districtWindows,coordinates,dx*portion,dy*portion).rgb;
-              float blend = .79 * smoothstep(.005,.065,paneEdge) * (1.-smoothstep(.026,.08,footprint));
+              float blend = .82 * smoothstep(.005,.065,paneEdge) * (1.-smoothstep(.026,.08,footprint));
               wall.rgb = mix(wall.rgb,pane*.92+vec3(.007,.009,.012),blend);
             }
-            wall.rgb *= mix(1.0, .58, isGlassPane);
-            diffuseColor *= wall;
-          `).replace('#include <roughnessmap_fragment>', `
-            #include <roughnessmap_fragment>
-            roughnessFactor = mix(roughnessFactor, .06, isGlassPane);
+            wall.rgb *= mix(pWeather * pBaseDamp, .54, isGlassPane);
+          `).replace('roughnessFactor = clamp(roughnessFactor * (.86 + .24 * pRN), .35, .98);', `
+            roughnessFactor = mix(clamp(roughnessFactor * (.86 + .24 * pRN), .35, .98), .05, isGlassPane);
           `).replace('#include <metalnessmap_fragment>', `
             #include <metalnessmap_fragment>
-            metalnessFactor = mix(metalnessFactor, .38, isGlassPane);
+            metalnessFactor = mix(metalnessFactor, .42, isGlassPane);
           `);
         }
       }
@@ -331,30 +372,42 @@
   }
 
   function boardMaterial(T, [name, latin, background, ink], nightMaterials) {
-    const surface = canvas(512, 128);
+    const surface = canvas(1024, 256);
     const ctx = surface.getContext('2d');
-    rect(ctx, '#223234', 0, 0, 512, 128);
-    rect(ctx, background, 5, 5, 502, 118);
-    rect(ctx, ink + '62', 17, 15, 478, 1.75);
-    rect(ctx, ink + '62', 17, 110, 478, 1.75);
-    rect(ctx, ink, 21, 35, 2, 53);
-    rect(ctx, ink, 489, 35, 2, 53);
+    rect(ctx, '#1b2729', 0, 0, 1024, 256);
+    const grad = ctx.createLinearGradient(0, 10, 0, 246);
+    grad.addColorStop(0, background);
+    grad.addColorStop(1, '#182124');
+    rect(ctx, grad, 10, 10, 1004, 236);
+    ctx.strokeStyle = ink + '99';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(26, 22, 972, 212);
+    ctx.strokeStyle = ink + '44';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(36, 32, 952, 192);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 4;
     ctx.fillStyle = ink;
-    ctx.font = '700 47px "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
-    ctx.fillText(name, 256, 51, 411);
-    ctx.font = '600 13px Arial, sans-serif';
-    ctx.letterSpacing = '2px';
-    ctx.fillText(latin, 256, 94, 410);
+    ctx.font = '700 94px "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+    ctx.fillText(name, 512, 102, 840);
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.font = '600 26px Arial, sans-serif';
+    ctx.letterSpacing = '4px';
+    ctx.fillText(latin, 512, 188, 840);
     const map = texture(T, surface);
-    const material = new T.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#fff0d6', roughness: .73 });
+    map.anisotropy = 16;
+    const material = new T.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#fff0d6', roughness: .52, metalness: .10 });
     nightMaterials.push([material, .55]);
     return material;
   }
 
-  function makeKit({ T, nightMaterials, windowPhoto, windowPhotoReady }) {
+  function makeKit({ T, nightMaterials, windowPhoto, windowPhotoReady, surfaceTexture }) {
     const plane = new T.PlaneGeometry(1, 1);
+    const wallNormal = surfaceTexture ? surfaceTexture('plaster-normal', false) : null;
     const material = (color, options) => new T.MeshStandardMaterial({ color, roughness: .88, ...options });
     const coat = Object.fromEntries(Object.entries(skins).map(([name, skin]) => {
       const maps = atlas(T, (day, night, tile, rng) => upperTile(day, night, tile, rng, skin));
@@ -365,11 +418,11 @@
         photo = { image: windowPhoto(), ready: windowPhotoReady, opening };
       }
       return [name, { ...skin, body: material(skin.body), trim: material(skin.trim),
-        facade: panelMaterial(T, maps, skin.spacing, nightMaterials, 1.08, photo) }];
+        facade: panelMaterial(T, maps, skin.spacing, nightMaterials, 1.08, photo, wallNormal) }];
     }));
     const base = Object.fromEntries(['trade', 'lobby', 'service', 'entry'].map(mode => {
       const maps = atlas(T, (day, night, tile, rng) => baseTile(day, night, tile, rng, mode));
-      return [mode, panelMaterial(T, maps, [mode === 'lobby' ? 4.8 : 4.45, 16], nightMaterials, mode === 'trade' ? 1.37 : 1.02)];
+      return [mode, panelMaterial(T, maps, [mode === 'lobby' ? 4.8 : 4.45, 16], nightMaterials, mode === 'trade' ? 1.37 : 1.02, null, wallNormal)];
     }));
     return {
       plane, coat, base,

@@ -260,7 +260,7 @@
     const decal = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const shadowMat = new T.MeshBasicMaterial({ color: '#101422', map: glow, transparent: true, depthWrite: false, opacity: .69, polygonOffset: true, polygonOffsetFactor: -2 });
     const pedestrianShadow = shadowMat.clone();
-    pedestrianShadow.opacity = .43;
+    pedestrianShadow.opacity = .58;
     const headWash = new T.MeshBasicMaterial({ color: '#ffe7b2', map: beamTexture(), transparent: true, depthWrite: false, opacity: .21, blending: T.AdditiveBlending });
 
     const lerp = (a, b, t) => a + (b - a) * t;
