@@ -6,7 +6,7 @@
   const prompts = {
     enter: '上车', exit: '下车', boardBoat: '上船', leaveBoat: '下船', workshop: '改装工坊',
     taxiBoard: '接客', taxiDrop: '送达', taxiNext: '接单',
-    streetSpot: '体验', restSpot: '小憩', eventAccept: '奇遇', raceStart: '计时赛', lakeRaceStart: '水上赛',
+    streetSpot: '体验', restSpot: '小憩', eventAccept: '奇遇', npcTalk: '对话', raceStart: '计时赛', lakeRaceStart: '水上赛',
   };
 
   function inputPoint(root, event) {

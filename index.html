@@ -475,13 +475,30 @@
       </div>
     </section>
 
+    <section id="npc-panel" class="overlay npc-overlay" role="dialog" aria-modal="true" aria-labelledby="npc-title" hidden>
+      <div class="sheet npc-sheet">
+        <div class="panel-head">
+          <div class="npc-head-id">
+            <span id="npc-avatar" class="npc-avatar" aria-hidden="true">炉</span>
+            <div>
+              <span id="npc-place" class="npc-eyebrow">府东街 · 老炭炉烤饼铺</span>
+              <h2 id="npc-title">炉叔</h2>
+            </div>
+          </div>
+          <button class="quiet close-panel" data-close><kbd>ESC</kbd> 告辞</button>
+        </div>
+        <div id="npc-dialogue" class="npc-dialogue"></div>
+        <div id="npc-game" class="npc-game" hidden></div>
+      </div>
+    </section>
+
     <section id="help-panel" class="overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
       <div class="sheet help-sheet"><div class="panel-head"><h2 id="help-title">操作说明</h2><button class="quiet close-panel" data-close><kbd>ESC</kbd> 关闭</button></div>
         <div class="guide-body">
           <dl class="key-guide">
             <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>步行、驾驶与操船，也可用方向键。</dd></div>
             <div><dt>鼠标</dt><dd>移动鼠标环顾四周，按 Esc 释放鼠标。</dd></div>
-            <div><dt><kbd>E</kbd><kbd>G</kbd></dt><dd>交互、上下车船与接客 / 随时打开改装工坊</dd></div>
+            <div><dt><kbd>E</kbd><kbd>G</kbd></dt><dd>交互、与街巷 NPC 对话、上下车船与接客 / 随时打开改装工坊</dd></div>
             <div><dt><kbd>SHIFT</kbd><kbd>SPACE</kbd></dt><dd>奔跑或氮气加速 / 手刹或船艇制动</dd></div>
             <div><dt><kbd>M</kbd><kbd>C</kbd></dt><dd>查看地图 / 切换机位</dd></div>
             <div><dt><kbd>V</kbd><kbd>P</kbd></dt><dd>一键召唤常用座驾 / 自由镜头拍照模式</dd></div>

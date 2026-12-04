@@ -9,7 +9,7 @@
   const { BOUNDS, MARINE, WORKSHOP, WEATHER, VEHICLE_ORDER, VEHICLE_META, UPGRADE_TREE, VISUAL_CATALOG, normalizeGarage, computeCarStats, clamp, distance } = D;
 
   function readProgress() {
-    const defaults = { cash: 320, deliveries: 0, visitedLandmarks: [], tapes: [], photos: [], spots: [], eventsDone: 0, raceBest: 0, lakeRaceBest: 0, favoriteCar: 'coupe', taxi: { trips: 0, earned: 0, best: 0 }, garage: normalizeGarage(null), graphics: 'auto', touch: 'auto',
+    const defaults = { cash: 320, deliveries: 0, visitedLandmarks: [], tapes: [], photos: [], spots: [], eventsDone: 0, npcTasks: { oven: 0, lianliankan: 0, memory: 0, platter: 0, completed: [] }, raceBest: 0, lakeRaceBest: 0, favoriteCar: 'coupe', taxi: { trips: 0, earned: 0, best: 0 }, garage: normalizeGarage(null), graphics: 'auto', touch: 'auto',
       lookGain: 'normal', mouseSensitivity: 100, touchSensitivity: 100, sound: true, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches };
     try {
       const raw = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -24,6 +24,16 @@
         photos: Array.isArray(raw.photos) ? [...new Set(raw.photos.filter(id => typeof id === 'string'))] : [],
         spots: Array.isArray(raw.spots) ? [...new Set(raw.spots.filter(id => typeof id === 'string'))] : [],
         eventsDone: Number.isSafeInteger(raw.eventsDone) && raw.eventsDone >= 0 ? raw.eventsDone : 0,
+        npcTasks: (() => {
+          const value = raw.npcTasks && typeof raw.npcTasks === 'object' ? raw.npcTasks : {};
+          return {
+            oven: Number.isSafeInteger(value.oven) ? value.oven : 0,
+            lianliankan: Number.isSafeInteger(value.lianliankan) ? value.lianliankan : 0,
+            memory: Number.isSafeInteger(value.memory) ? value.memory : 0,
+            platter: Number.isSafeInteger(value.platter) ? value.platter : 0,
+            completed: Array.isArray(value.completed) ? [...new Set(value.completed.filter(id => typeof id === 'string'))] : [],
+          };
+        })(),
         raceBest: Number.isFinite(raw.raceBest) && raw.raceBest > 0 ? Math.round(raw.raceBest * 100) / 100 : 0,
         lakeRaceBest: Number.isFinite(raw.lakeRaceBest) && raw.lakeRaceBest > 0 ? Math.round(raw.lakeRaceBest * 100) / 100 : 0,
         favoriteCar: ['hatch', 'coupe', 'sedan', 'van'].includes(raw.favoriteCar) ? raw.favoriteCar : 'coupe',
@@ -45,7 +55,7 @@
   }
 
   const progress = readProgress();
-  const shells = { help: $('help-panel'), map: $('map-panel'), pause: $('pause-panel'), workshop: $('workshop-panel'), photo: $('photo-panel'), ai: $('ai-panel') };
+  const shells = { help: $('help-panel'), map: $('map-panel'), pause: $('pause-panel'), workshop: $('workshop-panel'), photo: $('photo-panel'), ai: $('ai-panel'), npc: $('npc-panel') };
   const game = $('game');
   const language = D.language;
   language.init(game);
@@ -87,6 +97,7 @@
   let sim, panel = null, helpFrom = null, restoreFocus = null, view = 'title', booting = false, last = 0, hudRefresh = 0, radarRefresh = 0;
   const workshopState = { kind: 'taxi', tab: 'performance', drag: null };
   const photoState = { drag: null, uiHidden: false, flashTimer: 0, bannerUntil: 0 };
+  const npcState = { npc: null, stage: 'greet', lastReward: 0, lastFirst: false, session: 0, raf: 0, timers: [], onKey: null };
   let graphicsState = 'ok', graphicsRetried = false, resizePending = false;
   let landscapeRequested = false, orientationAttempted = false;
   let mouseLook = false, mousePosition = null;
@@ -234,6 +245,520 @@
     updateOrientationLock();
     queueResize();
   }
+  function npcTaskDone(id) { return progress.npcTasks.completed.includes(id); }
+  function clearNpcGame() {
+    npcState.session++;
+    if (npcState.raf) { cancelAnimationFrame(npcState.raf); npcState.raf = 0; }
+    while (npcState.timers.length) clearTimeout(npcState.timers.pop());
+    npcState.onKey = null;
+  }
+  function npcSchedule(fn, ms) {
+    const token = npcState.session;
+    const id = setTimeout(() => {
+      const idx = npcState.timers.indexOf(id);
+      if (idx >= 0) npcState.timers.splice(idx, 1);
+      if (npcState.session === token) fn();
+    }, ms);
+    npcState.timers.push(id);
+    return id;
+  }
+  function shuffleList(items) {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+  function npcButton(label, cls = '') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `npc-action ${cls}`.trim();
+    button.textContent = label;
+    return button;
+  }
+  function finishNpcTask(def) {
+    clearNpcGame();
+    const first = !npcTaskDone(def.id);
+    progress.npcTasks[def.id] = (progress.npcTasks[def.id] || 0) + 1;
+    if (first) progress.npcTasks.completed.push(def.id);
+    const reward = first ? def.reward : Math.round(def.reward * .4);
+    progress.cash += reward;
+    persist();
+    sim?.playCompleteAudio?.();
+    sim?.announce?.(def.npc + ' · ' + def.gameTitle, first ? '手艺切磋达成' : '再来一局达成', `获得 ${sim.cashText(reward)}${first ? ' · 衢州手艺留念' : ''}`, 4.2);
+    drawHud();
+    npcState.lastReward = reward;
+    npcState.lastFirst = first;
+    npcState.stage = 'done';
+    renderNpcPanel();
+  }
+  function openNpcDialogue(def) {
+    if (!def || view !== 'game') return;
+    npcState.npc = def;
+    npcState.stage = 'greet';
+    openPanel('npc');
+  }
+  function startNpcMinigame(def) {
+    if (!def) return;
+    clearNpcGame();
+    npcState.npc = def;
+    npcState.stage = 'play';
+    const dialogueBox = $('npc-dialogue');
+    const gameBox = $('npc-game');
+    dialogueBox.hidden = true;
+    gameBox.hidden = false;
+    gameBox.className = `npc-game npc-game-${def.id}`;
+    gameBox.dataset.game = def.id;
+    gameBox.replaceChildren();
+    if (def.id === 'lianliankan') renderLianliankanGame(def, gameBox);
+    else if (def.id === 'memory') renderMemoryGame(def, gameBox);
+    else if (def.id === 'platter') renderPlatterGame(def, gameBox);
+    else renderOvenGame(def, gameBox);
+  }
+  function renderLianliankanGame(def, box) {
+    const ROWS = 4, COLS = 6;
+    const TILES = [
+      { id: 'cake', glyph: '饼', name: '烤饼', tone: 'warm' },
+      { id: 'duck', glyph: '鸭', name: '鸭头', tone: 'spice' },
+      { id: 'rabbit', glyph: '兔', name: '兔头', tone: 'spice' },
+      { id: 'jelly', glyph: '糕', name: '水晶糕', tone: 'jade' },
+      { id: 'go', glyph: '棋', name: '烂柯棋', tone: 'ink' },
+      { id: 'gate', glyph: '门', name: '水亭门', tone: 'blue' },
+      { id: 'ritual', glyph: '礼', name: '南孔礼', tone: 'red' },
+      { id: 'tea', glyph: '茶', name: '龙顶茶', tone: 'jade' },
+    ];
+    const pairPool = [...TILES, TILES[0], TILES[1], TILES[4], TILES[5]];
+    let deck = shuffleList([...pairPool, ...pairPool]);
+    const grid = Array.from({ length: ROWS + 2 }, () => Array(COLS + 2).fill(null));
+    let idx = 0;
+    for (let r = 1; r <= ROWS; r++) for (let c = 1; c <= COLS; c++) grid[r][c] = deck[idx++];
+    let selected = null, locked = false, clearedPairs = 0;
+    const totalPairs = (ROWS * COLS) / 2;
+
+    function isEmpty(r, c, a, b) {
+      if ((r === a[0] && c === a[1]) || (r === b[0] && c === b[1])) return true;
+      return grid[r][c] === null;
+    }
+    function clearLine(r1, c1, r2, c2, a, b) {
+      if (r1 === r2) {
+        const step = c1 < c2 ? 1 : -1;
+        for (let c = c1 + step; c !== c2; c += step) if (!isEmpty(r1, c, a, b)) return false;
+        return true;
+      }
+      if (c1 === c2) {
+        const step = r1 < r2 ? 1 : -1;
+        for (let r = r1 + step; r !== r2; r += step) if (!isEmpty(r, c1, a, b)) return false;
+        return true;
+      }
+      return false;
+    }
+    function pathLength(pts) {
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.abs(pts[i][0] - pts[i - 1][0]) + Math.abs(pts[i][1] - pts[i - 1][1]);
+      return len;
+    }
+    function findPath(r1, c1, r2, c2) {
+      if (r1 === r2 && c1 === c2) return null;
+      if (!grid[r1][c1] || !grid[r2][c2] || grid[r1][c1].id !== grid[r2][c2].id) return null;
+      const a = [r1, c1], b = [r2, c2];
+      if (clearLine(r1, c1, r2, c2, a, b)) return [a, b];
+      let best = null, bestLen = Infinity;
+      const consider = pts => {
+        const len = pathLength(pts);
+        if (len < bestLen) { bestLen = len; best = pts; }
+      };
+      if (isEmpty(r1, c2, a, b) && clearLine(r1, c1, r1, c2, a, b) && clearLine(r1, c2, r2, c2, a, b)) consider([a, [r1, c2], b]);
+      if (isEmpty(r2, c1, a, b) && clearLine(r1, c1, r2, c1, a, b) && clearLine(r2, c1, r2, c2, a, b)) consider([a, [r2, c1], b]);
+      if (best) return best;
+      for (let rr = 0; rr <= ROWS + 1; rr++) {
+        if (isEmpty(rr, c1, a, b) && isEmpty(rr, c2, a, b) &&
+            clearLine(r1, c1, rr, c1, a, b) && clearLine(rr, c1, rr, c2, a, b) && clearLine(rr, c2, r2, c2, a, b)) {
+          consider([a, [rr, c1], [rr, c2], b]);
+        }
+      }
+      for (let cc = 0; cc <= COLS + 1; cc++) {
+        if (isEmpty(r1, cc, a, b) && isEmpty(r2, cc, a, b) &&
+            clearLine(r1, c1, r1, cc, a, b) && clearLine(r1, cc, r2, cc, a, b) && clearLine(r2, cc, r2, c2, a, b)) {
+          consider([a, [r1, cc], [r2, cc], b]);
+        }
+      }
+      return best;
+    }
+    function findValidPair() {
+      const active = [];
+      for (let r = 1; r <= ROWS; r++) for (let c = 1; c <= COLS; c++) if (grid[r][c]) active.push([r, c]);
+      for (let i = 0; i < active.length; i++) {
+        for (let j = i + 1; j < active.length; j++) {
+          if (findPath(active[i][0], active[i][1], active[j][0], active[j][1])) return [active[i], active[j]];
+        }
+      }
+      return null;
+    }
+    function reshuffleBoard(announceText = '') {
+      const coords = [], remain = [];
+      for (let r = 1; r <= ROWS; r++) for (let c = 1; c <= COLS; c++) if (grid[r][c]) { coords.push([r, c]); remain.push(grid[r][c]); }
+      if (!remain.length) return;
+      for (let tries = 0; tries < 24; tries++) {
+        const mixed = shuffleList(remain);
+        coords.forEach(([r, c], i) => { grid[r][c] = mixed[i]; });
+        if (findValidPair()) break;
+      }
+      selected = null;
+      drawBoard();
+      if (announceText) statusNote.textContent = announceText;
+    }
+    if (!findValidPair()) {
+      for (let tries = 0; tries < 24 && !findValidPair(); tries++) {
+        deck = shuffleList(deck);
+        let k = 0;
+        for (let r = 1; r <= ROWS; r++) for (let c = 1; c <= COLS; c++) grid[r][c] = deck[k++];
+      }
+    }
+
+    box.innerHTML = `<div class="npc-game-head"><div><span>${def.gameTag}</span><strong>${def.gameTitle}</strong><small>选中两枚相同衢州风物牌，两折以内连线即可消除</small></div><div class="npc-game-tools"><button type="button" class="npc-tool" data-llk="hint">提示</button><button type="button" class="npc-tool" data-llk="shuffle">重排</button><button type="button" class="npc-tool" data-llk="back">返回对话</button></div></div><div class="llk-stage"><div class="llk-grid"></div><svg class="llk-svg" aria-hidden="true"></svg></div><div class="npc-game-status">已消除 <b class="llk-count">0 / ${totalPairs}</b> · <span class="llk-note">点选任意风物牌起手</span></div>`;
+    const stageEl = box.querySelector('.llk-stage');
+    const gridEl = box.querySelector('.llk-grid');
+    const svgEl = box.querySelector('.llk-svg');
+    const countEl = box.querySelector('.llk-count');
+    const statusNote = box.querySelector('.llk-note');
+
+    function cellCenter(r, c) {
+      const stageRect = stageEl.getBoundingClientRect();
+      const gridRect = gridEl.getBoundingClientRect();
+      const cw = gridRect.width / COLS;
+      const ch = gridRect.height / ROWS;
+      const ox = gridRect.left - stageRect.left;
+      const oy = gridRect.top - stageRect.top;
+      const x = c === 0 ? ox - 10 : c === COLS + 1 ? ox + gridRect.width + 10 : ox + (c - .5) * cw;
+      const y = r === 0 ? oy - 10 : r === ROWS + 1 ? oy + gridRect.height + 10 : oy + (r - .5) * ch;
+      return [x, y];
+    }
+    function showPathLine(pts) {
+      const rect = stageEl.getBoundingClientRect();
+      svgEl.setAttribute('viewBox', `0 0 ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+      const pointsAttr = pts.map(([r, c]) => cellCenter(r, c).map(v => v.toFixed(1)).join(',')).join(' ');
+      svgEl.innerHTML = `<polyline class="llk-line-glow" points="${pointsAttr}"/><polyline class="llk-line" points="${pointsAttr}"/>`;
+    }
+    function drawBoard(hintPair = null) {
+      gridEl.replaceChildren();
+      for (let r = 1; r <= ROWS; r++) {
+        for (let c = 1; c <= COLS; c++) {
+          const tile = grid[r][c];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.r = String(r);
+          btn.dataset.c = String(c);
+          if (!tile) {
+            btn.className = 'llk-tile is-empty';
+            btn.disabled = true;
+            btn.tabIndex = -1;
+          } else {
+            const isSel = selected && selected[0] === r && selected[1] === c;
+            const isHint = hintPair && ((hintPair[0][0] === r && hintPair[0][1] === c) || (hintPair[1][0] === r && hintPair[1][1] === c));
+            btn.className = `llk-tile tone-${tile.tone}${isSel ? ' is-selected' : ''}${isHint ? ' is-hint' : ''}`;
+            btn.innerHTML = `<b>${tile.glyph}</b><span>${tile.name}</span>`;
+            btn.addEventListener('click', () => onPick(r, c));
+          }
+          gridEl.append(btn);
+        }
+      }
+    }
+    function onPick(r, c) {
+      if (locked || !grid[r][c]) return;
+      if (selected && selected[0] === r && selected[1] === c) {
+        selected = null;
+        drawBoard();
+        return;
+      }
+      if (!selected) {
+        selected = [r, c];
+        statusNote.textContent = `已选中「${grid[r][c].name}」，寻找可连通的同款`;
+        drawBoard();
+        return;
+      }
+      const [r1, c1] = selected;
+      const path = findPath(r1, c1, r, c);
+      if (path) {
+        locked = true;
+        const name = grid[r][c].name;
+        showPathLine(path);
+        gridEl.querySelector(`[data-r="${r1}"][data-c="${c1}"]`)?.classList.add('is-matched');
+        gridEl.querySelector(`[data-r="${r}"][data-c="${c}"]`)?.classList.add('is-matched');
+        statusNote.textContent = `连消「${name}」！`;
+        npcSchedule(() => {
+          svgEl.innerHTML = '';
+          grid[r1][c1] = null;
+          grid[r][c] = null;
+          selected = null;
+          locked = false;
+          clearedPairs++;
+          countEl.textContent = `${clearedPairs} / ${totalPairs}`;
+          if (clearedPairs >= totalPairs) {
+            finishNpcTask(def);
+            return;
+          }
+          if (!findValidPair()) reshuffleBoard('已无可连通牌对，王老替你重新洗盘');
+          else drawBoard();
+        }, 260);
+      } else {
+        const same = grid[r1][c1].id === grid[r][c].id;
+        selected = [r, c];
+        statusNote.textContent = same ? '这两枚之间超过两折，换一条路试试' : `改选「${grid[r][c].name}」`;
+        drawBoard();
+      }
+    }
+    box.querySelector('[data-llk="hint"]').addEventListener('click', () => {
+      if (locked) return;
+      const pair = findValidPair();
+      if (!pair) { reshuffleBoard('已自动重排盘面'); return; }
+      selected = null;
+      drawBoard(pair);
+      statusNote.textContent = `王老指点：试着连起那两枚「${grid[pair[0][0]][pair[0][1]].name}」`;
+    });
+    box.querySelector('[data-llk="shuffle"]').addEventListener('click', () => { if (!locked) reshuffleBoard('盘面已重新洗牌'); });
+    box.querySelector('[data-llk="back"]').addEventListener('click', () => { clearNpcGame(); npcState.stage = 'greet'; renderNpcPanel(); });
+    drawBoard();
+  }
+  function renderMemoryGame(def, box) {
+    const pairs = [
+      { id: 'ren', glyph: '仁', label: '南孔礼' },
+      { id: 'yi', glyph: '义', label: '烂柯弈' },
+      { id: 'li', glyph: '礼', label: '棂星门' },
+      { id: 'zhi', glyph: '智', label: '水亭楼' },
+      { id: 'xin', glyph: '信', label: '三衢茶' },
+      { id: 'he', glyph: '和', label: '信安湖' },
+    ];
+    const cards = shuffleList([...pairs, ...pairs]);
+    const state = { open: [], matched: new Set(), locked: false, flips: 0 };
+    box.innerHTML = `<div class="npc-game-head"><div><span>${def.gameTag}</span><strong>${def.gameTitle}</strong><small>翻开两枚相同的南孔礼韵拓片即可成对</small></div><div class="npc-game-tools"><button type="button" class="npc-tool" data-mem="back">返回对话</button></div></div><div class="memory-grid"></div><div class="npc-game-status">已归位 <b>0 / 6</b> · 翻牌 <em class="mem-flips">0</em> 次</div>`;
+    const grid = box.querySelector('.memory-grid');
+    const status = box.querySelector('.npc-game-status b');
+    const flipsEl = box.querySelector('.mem-flips');
+    box.querySelector('[data-mem="back"]').addEventListener('click', () => { clearNpcGame(); npcState.stage = 'greet'; renderNpcPanel(); });
+    cards.forEach((item, index) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'npc-action memory-card';
+      card.dataset.index = String(index);
+      card.innerHTML = '<span class="mem-back">拓</span>';
+      card.addEventListener('click', () => {
+        if (state.locked || state.matched.has(index) || state.open.includes(index)) return;
+        state.open.push(index);
+        state.flips++;
+        flipsEl.textContent = String(state.flips);
+        card.innerHTML = `<b>${item.glyph}</b><small>${item.label}</small>`;
+        card.classList.add('is-open');
+        if (state.open.length < 2) return;
+        state.locked = true;
+        const [a, b] = state.open;
+        if (cards[a].id === cards[b].id) {
+          state.matched.add(a); state.matched.add(b); state.open = []; state.locked = false;
+          grid.querySelectorAll(`[data-index="${a}"],[data-index="${b}"]`).forEach(node => node.classList.add('is-matched'));
+          status.textContent = `${state.matched.size / 2} / 6`;
+          if (state.matched.size === cards.length) npcSchedule(() => finishNpcTask(def), 260);
+        } else {
+          npcSchedule(() => {
+            grid.querySelectorAll(`[data-index="${a}"],[data-index="${b}"]`).forEach(node => {
+              node.innerHTML = '<span class="mem-back">拓</span>';
+              node.classList.remove('is-open');
+            });
+            state.open = []; state.locked = false;
+          }, 620);
+        }
+      });
+      grid.append(card);
+    });
+  }
+  function renderPlatterGame(def, box) {
+    const ingredients = [
+      { id: 'duck', glyph: '鸭', label: '鸭头' },
+      { id: 'rabbit', glyph: '兔', label: '兔头' },
+      { id: 'fish', glyph: '鱼', label: '鱼头' },
+      { id: 'foot', glyph: '掌', label: '鸭掌' },
+      { id: 'chili', glyph: '辣', label: '小米辣' },
+      { id: 'broth', glyph: '卤', label: '老卤汁' },
+    ];
+    const rounds = [4, 5];
+    let roundIdx = 0, sequence = [], stepIdx = 0, showing = true;
+    box.innerHTML = `<div class="npc-game-head"><div><span>${def.gameTag}</span><strong>${def.gameTitle}</strong><small>先看阿福嫂依次点亮的下料顺序，再凭记忆下锅（共 2 锅）</small></div><div class="npc-game-tools"><button type="button" class="npc-tool" data-platter="replay">再看一遍</button><button type="button" class="npc-tool" data-platter="back">返回对话</button></div></div><div class="platter-progress"><i></i></div><div class="platter-options"></div><div class="npc-game-status"><b>阿福嫂正在演示第 1 锅下料次序…</b></div>`;
+    const optionsEl = box.querySelector('.platter-options');
+    const barEl = box.querySelector('.platter-progress i');
+    const statusWrap = box.querySelector('.npc-game-status');
+    const statusText = statusWrap.querySelector('b');
+    const buttons = new Map();
+
+    ingredients.forEach(item => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'npc-action platter-item';
+      btn.innerHTML = `<b>${item.glyph}</b><span>${item.label}</span>`;
+      btn.addEventListener('click', () => {
+        if (showing) return;
+        btn.classList.add('is-flash');
+        npcSchedule(() => btn.classList.remove('is-flash'), 220);
+        if (item.id !== sequence[stepIdx].id) {
+          statusWrap.classList.add('is-wrong');
+          statusText.textContent = '这味下早啦！阿福嫂重新演示一遍';
+          showing = true;
+          npcSchedule(() => { statusWrap.classList.remove('is-wrong'); playDemo(); }, 820);
+          return;
+        }
+        stepIdx++;
+        barEl.style.width = `${(stepIdx / sequence.length) * 100}%`;
+        if (stepIdx >= sequence.length) {
+          showing = true;
+          if (roundIdx + 1 < rounds.length) {
+            roundIdx++;
+            statusText.textContent = '第一锅入味啦！准备看第二锅秘卤次序…';
+            npcSchedule(() => startRound(), 850);
+          } else {
+            statusText.textContent = '两锅三头一掌全入味啦！';
+            npcSchedule(() => finishNpcTask(def), 380);
+          }
+        } else {
+          statusText.textContent = `第 ${roundIdx + 1} / ${rounds.length} 锅：已下 ${stepIdx} / ${sequence.length} 味`;
+        }
+      });
+      buttons.set(item.id, btn);
+      optionsEl.append(btn);
+    });
+    function playDemo() {
+      showing = true;
+      stepIdx = 0;
+      barEl.style.width = '0%';
+      statusText.textContent = `阿福嫂正在演示第 ${roundIdx + 1} / ${rounds.length} 锅（共 ${sequence.length} 味）…`;
+      buttons.forEach(b => b.classList.remove('is-demo'));
+      sequence.forEach((item, i) => {
+        npcSchedule(() => {
+          const btn = buttons.get(item.id);
+          btn?.classList.add('is-demo');
+          statusText.textContent = `第 ${i + 1} 味：${item.label}`;
+        }, 380 + i * 680);
+        npcSchedule(() => {
+          buttons.get(item.id)?.classList.remove('is-demo');
+        }, 380 + i * 680 + 460);
+      });
+      npcSchedule(() => {
+        showing = false;
+        statusText.textContent = `轮到你啦！按顺序点选 ${sequence.length} 味食材（0 / ${sequence.length}）`;
+      }, 380 + sequence.length * 680 + 140);
+    }
+    function startRound() {
+      sequence = shuffleList(ingredients).slice(0, rounds[roundIdx]);
+      playDemo();
+    }
+    box.querySelector('[data-platter="replay"]').addEventListener('click', () => { if (!showing) playDemo(); });
+    box.querySelector('[data-platter="back"]').addEventListener('click', () => { clearNpcGame(); npcState.stage = 'greet'; renderNpcPanel(); });
+    startRound();
+  }
+  function renderOvenGame(def, box) {
+    const stages = [
+      { title: '第一火 · 贴饼定型', min: 36, max: 64, speed: 1.0 },
+      { title: '第二火 · 炭火收酥', min: 40, max: 60, speed: 1.28 },
+      { title: '第三火 · 刷辣出炉', min: 42, max: 58, speed: 1.54 },
+    ];
+    let stageIdx = 0, value = 50, started = performance.now(), paused = false;
+    box.innerHTML = `<div class="npc-game-head"><div><span>${def.gameTag}</span><strong>${def.gameTitle}</strong><small>看准炭火指针落入金色火候区，点击「收火」或按空格键</small></div><div class="npc-game-tools"><button type="button" class="npc-tool" data-oven="back">返回对话</button></div></div><div class="oven-stages">${stages.map((s, i) => `<span data-stage="${i}">${s.title}</span>`).join('')}</div><div class="oven-meter"><b class="oven-zone"></b><i class="oven-needle"></i></div><button type="button" class="npc-action primary oven-stop">收火（空格）</button><div class="npc-game-status"><b>${stages[0].title}</b></div>`;
+    const zoneEl = box.querySelector('.oven-zone');
+    const needleEl = box.querySelector('.oven-needle');
+    const stopBtn = box.querySelector('.oven-stop');
+    const statusWrap = box.querySelector('.npc-game-status');
+    const statusText = statusWrap.querySelector('b');
+    const stageTags = [...box.querySelectorAll('.oven-stages span')];
+    function syncStageUi() {
+      const st = stages[stageIdx];
+      zoneEl.style.left = `${st.min}%`;
+      zoneEl.style.width = `${st.max - st.min}%`;
+      stageTags.forEach((el, i) => {
+        el.classList.toggle('is-active', i === stageIdx);
+        el.classList.toggle('is-done', i < stageIdx);
+      });
+    }
+    const token = npcState.session;
+    function tick(now) {
+      if (npcState.session !== token) return;
+      if (!paused) {
+        const st = stages[stageIdx];
+        value = 50 + Math.sin(((now - started) / 540) * st.speed) * 44;
+        needleEl.style.left = `${value}%`;
+      }
+      npcState.raf = requestAnimationFrame(tick);
+    }
+    function triggerStop() {
+      if (paused) return;
+      const st = stages[stageIdx];
+      paused = true;
+      if (value >= st.min && value <= st.max) {
+        statusWrap.classList.remove('is-wrong');
+        stageIdx++;
+        if (stageIdx >= stages.length) {
+          stageTags.forEach(el => { el.classList.remove('is-active'); el.classList.add('is-done'); });
+          statusText.textContent = '三火全准，烤饼焦香酥脆出炉！';
+          npcSchedule(() => finishNpcTask(def), 340);
+        } else {
+          statusText.textContent = '好火候！准备下一火…';
+          syncStageUi();
+          npcSchedule(() => {
+            paused = false;
+            started = performance.now();
+            statusText.textContent = stages[stageIdx].title;
+          }, 420);
+        }
+      } else {
+        statusWrap.classList.add('is-wrong');
+        statusText.textContent = value < st.min ? '火候偏生，再盯这一火！' : '炭火略焦，再盯这一火！';
+        npcSchedule(() => {
+          statusWrap.classList.remove('is-wrong');
+          paused = false;
+          started = performance.now();
+          statusText.textContent = stages[stageIdx].title;
+        }, 560);
+      }
+    }
+    stopBtn.addEventListener('click', triggerStop);
+    npcState.onKey = event => {
+      if (event.code === 'Space' && !event.repeat) {
+        event.preventDefault();
+        triggerStop();
+      }
+    };
+    box.querySelector('[data-oven="back"]').addEventListener('click', () => { clearNpcGame(); npcState.stage = 'greet'; renderNpcPanel(); });
+    syncStageUi();
+    npcState.raf = requestAnimationFrame(tick);
+  }
+  function renderNpcPanel() {
+    const def = npcState.npc;
+    const dialogueBox = $('npc-dialogue');
+    const gameBox = $('npc-game');
+    if (!def || !dialogueBox || !gameBox) return;
+    $('npc-avatar').textContent = def.icon || '衢';
+    $('npc-place').textContent = def.place;
+    $('npc-title').textContent = def.npc;
+    dialogueBox.dataset.npc = def.id;
+    if (npcState.stage === 'play') {
+      dialogueBox.hidden = true;
+      gameBox.hidden = false;
+      return;
+    }
+    dialogueBox.hidden = false;
+    gameBox.hidden = true;
+    const done = npcTaskDone(def.id);
+    const times = progress.npcTasks[def.id] || 0;
+    const isVictory = npcState.stage === 'done';
+    const speech = isVictory ? def.winLine : (done ? def.greetRepeat : def.greetFirst);
+    const rewardBadge = isVictory
+      ? `本次获得 ${sim?.cashText?.(npcState.lastReward) ?? ('¥' + npcState.lastReward)}${npcState.lastFirst ? ' · 首次留念' : ''}`
+      : `${done ? '再来一局' : '首次赏钱'} ${sim?.cashText?.(done ? Math.round(def.reward * .4) : def.reward) ?? ('¥' + def.reward)}${times > 0 ? ' · 已切磋 ' + times + ' 次' : ''}`;
+    dialogueBox.innerHTML = `<div class="npc-role-row"><span class="npc-role-tag">${def.role}</span><b class="npc-reward-pill mono">${rewardBadge}</b></div><p class="npc-speech">“${speech}”</p><div class="npc-flavor"><span>${def.gameTag} · ${def.gameTitle}</span><small>${def.flavor}</small></div><div class="npc-reply-row"></div>`;
+    const replies = dialogueBox.querySelector('.npc-reply-row');
+    const acceptBtn = npcButton(isVictory ? '再来一局 · ' + def.gameTitle : '「' + def.acceptLabel + '」', 'primary');
+    acceptBtn.addEventListener('click', () => startNpcMinigame(def));
+    const leaveBtn = npcButton(isVictory ? '「告辞，继续逛古城」' : '「' + def.declineLabel + '」');
+    leaveBtn.addEventListener('click', () => { closePanel(); if (canControl()) requestMouseLook(); });
+    replies.append(acceptBtn, leaveBtn);
+    acceptBtn.focus({ preventScroll: true });
+  }
   function openPanel(kind) {
     if (!shells[kind] || (view !== 'game' && kind !== 'help')) return;
     if (panel == null) restoreFocus = document.activeElement;
@@ -266,6 +791,12 @@
       aiGuide?.onOpen?.();
       return;
     }
+    if (kind === 'npc') {
+      clearNpcGame();
+      if (!npcState.npc) { closePanel(); return; }
+      renderNpcPanel();
+      return;
+    }
     const firstAction = kind === 'photo' ? $('photo-capture-btn') : shells[panel].querySelector('[data-close]');
     firstAction?.focus({ preventScroll: true });
   }
@@ -281,6 +812,17 @@
       return;
     }
     panel = helpFrom = null;
+    if (closing === 'npc') {
+      clearNpcGame();
+      npcState.npc = null;
+      npcState.stage = 'greet';
+      $('npc-game').hidden = true;
+      $('npc-game').className = 'npc-game';
+      $('npc-game').removeAttribute('data-game');
+      $('npc-game').replaceChildren();
+      $('npc-dialogue').hidden = false;
+      $('npc-dialogue').removeAttribute('data-npc');
+    }
     title.inert = hud.inert = false;
     if (closing === 'workshop' && sim) {
       sim.setShowroom(false);
@@ -2386,8 +2928,13 @@
           break;
         }
         const nearby = sim.context();
-        if (nearby && sim.handleInteraction(nearby) === 'workshop') {
+        const res = nearby ? sim.handleInteraction(nearby) : null;
+        if (res === 'workshop') {
           openPanel('workshop');
+          return;
+        }
+        if (res && res.kind === 'npcTalk' && res.npc) {
+          openNpcDialogue(res.npc);
           return;
         }
         break;
@@ -2468,6 +3015,7 @@
       }
       if (panel === 'map' && code === 'KeyM' && !event.repeat) closePanel();
       if (panel === 'workshop' && code === 'KeyG' && !event.repeat) closePanel();
+      if (panel === 'npc' && npcState.onKey) npcState.onKey(event);
       if (panel === 'ai' && code === 'KeyI' && !event.repeat && !(document.activeElement instanceof HTMLInputElement) && !(document.activeElement instanceof HTMLTextAreaElement) && !(document.activeElement instanceof HTMLSelectElement)) closePanel();
       return;
     }

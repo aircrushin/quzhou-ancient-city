@@ -2,7 +2,7 @@
   'use strict';
   const T = window.THREE;
   const D = window.Tideline;
-  const { HUB, CARS, MARINE, RACE, LAKE_RACE, LAKE_RACE_START, TAPES, PHOTO_SPOTS, STREET_SPOTS, REST_SPOTS, REST_AMBIENTS, REST_VIGNETTES, STREET_EVENTS, clamp, distance, angleDiff } = D;
+  const { HUB, CARS, MARINE, RACE, LAKE_RACE, LAKE_RACE_START, TAPES, PHOTO_SPOTS, STREET_SPOTS, REST_SPOTS, REST_AMBIENTS, REST_VIGNETTES, STREET_EVENTS, QUZHOU_NPCS, clamp, distance, angleDiff } = D;
   const Y = window.QuzhouRoadData || window.YulinRoadData;
   const RACE_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0];
   const ROAD_KINDS = ['hatch', 'coupe', 'sedan', 'van'];
@@ -440,6 +440,44 @@
 
     const eventNpc = factory.person('#c86446', '#333e4c', '#d8a680', false, 3, true);
     eventNpc.root.visible = false;
+    const quzhouNpcActors = (QUZHOU_NPCS || []).map((def, index) => {
+      const person = factory.person(def.shirt || '#a65236', def.pants || '#333a44', def.skin || '#d8a680', false, def.styleIndex ?? index, true);
+      person.visiblePace = 0;
+      person.waving = false;
+      person.root.visible = false;
+      return { def, index, person, x: def.x, z: def.z, yaw: 0, baseYaw: 0 };
+    });
+    function placeQuzhouNpcs() {
+      for (const item of quzhouNpcActors) {
+        const def = item.def;
+        const lookPt = Number.isFinite(def.lookX) && Number.isFinite(def.lookZ) ? { x: def.lookX, z: def.lookZ } : null;
+        const spot = findClearPersonSpot({ x: def.x, z: def.z }, lookPt);
+        item.x = item.person.x = spot.x;
+        item.z = item.person.z = spot.z;
+        item.yaw = item.baseYaw = item.person.yaw = spot.yaw;
+        item.person.elevation = world.surfaceHeight(spot.x, spot.z);
+        item.person.visiblePace = 0;
+        item.person.waving = false;
+      }
+    }
+    function stepQuzhouNpcs(dt) {
+      if (!quzhouNpcActors.length || state.race?.active || showroom.active) return;
+      const p = protagonist();
+      const onFoot = !state.vehicle && !state.boat && !state.rest?.active;
+      for (const item of quzhouNpcActors) {
+        const d = distance(p, item);
+        item.person.umbrellaOpen = state.rain > .32 ? 1 : 0;
+        item.person.lanternOpen = state.night > .36 && state.rain < .42 ? 1 : 0;
+        if (d < 18) {
+          item.yaw = angleDiff(item.yaw + angleDiff(heading(item, p), item.yaw) * clamp(dt * 4.5, 0, 1), 0);
+          item.person.waving = onFoot && d < 13 && d > 2.4;
+        } else {
+          item.yaw = angleDiff(item.yaw + angleDiff(item.baseYaw, item.yaw) * clamp(dt * 1.8, 0, 1), 0);
+          item.person.waving = false;
+        }
+        item.person.yaw = item.yaw;
+      }
+    }
     const vignetteNpc = factory.person('#7b2d26', '#28262e', '#dfb08c', false, 2, false);
     vignetteNpc.root.visible = false;
     const vignetteProps = (() => {
@@ -986,6 +1024,17 @@
           D.marineWalkable(player.x, player.z) && distance(player, LAKE_RACE_START) < 24) {
         return { label: '开始信安湖水上计时赛', kind: 'lakeRaceStart' };
       }
+      if (quzhouNpcActors.length && !state.race?.active) {
+        let nearNpc = null;
+        let npcGap = 5.2;
+        for (const item of quzhouNpcActors) {
+          const d = distance(player, item);
+          if (d < npcGap) { npcGap = d; nearNpc = item; }
+        }
+        if (nearNpc) {
+          return { label: '与' + nearNpc.def.npc + '对话 · ' + nearNpc.def.placeShort, shortLabel: '对话', kind: 'npcTalk', npc: nearNpc };
+        }
+      }
       if (STREET_SPOTS?.length) {
         let nearSpot = null;
         let spotGap = 5.0;
@@ -1082,6 +1131,18 @@
         case 'streetSpot':
           interactStreetSpot(action.spot);
           break;
+        case 'npcTalk': {
+          const item = action.npc;
+          if (item) {
+            item.yaw = item.person.yaw = heading(item, player);
+            item.person.waving = false;
+            player.walking = player.vx = player.vz = 0;
+            audio.start();
+            audio.note();
+            return { kind: 'npcTalk', npc: item.def };
+          }
+          break;
+        }
         case 'restSpot':
           enterRestMode(action.spot);
           break;
@@ -2942,6 +3003,7 @@
       audio.start();
       rainSound.start();
       positionAtGarage();
+      placeQuzhouNpcs();
       for (const ped of pedestrians) {
         ped.streetReaction = ped.contactVehicle = null;
         ped.escapeUntil = 0;
@@ -3589,6 +3651,7 @@
       }
       checkExploration();
       stepStreetEvent(dt);
+      stepQuzhouNpcs(dt);
       stepReleasedLanterns(dt);
       stepStreetChatter(p);
       const actor = protagonist();
@@ -4014,6 +4077,12 @@
       eventNpc.root.visible = showEvNpc && (eventNpc.x - view.x) ** 2 + (eventNpc.z - view.z) ** 2 < pedRangeSq;
       eventNpc.root.matrixWorldAutoUpdate = eventNpc.root.visible;
       if (eventNpc.root.visible) factory.posePerson(eventNpc, dt, 0, false, false, eye, pedEnv);
+      for (const item of quzhouNpcActors) {
+        const dx = item.x - view.x, dz = item.z - view.z;
+        item.person.root.visible = (dx * dx + dz * dz < pedRangeSq);
+        item.person.root.matrixWorldAutoUpdate = item.person.root.visible;
+        if (item.person.root.visible) factory.posePerson(item.person, dt, 0, false, false, eye, pedEnv);
+      }
       const showVigNpc = Boolean(state.rest?.active && state.rest.vignette?.active);
       vignetteNpc.root.visible = showVigNpc;
       vignetteNpc.root.matrixWorldAutoUpdate = showVigNpc;
@@ -4158,6 +4227,12 @@
       eventNpc.root.visible = showPhotoEvNpc && (eventNpc.x - photo.targetX) ** 2 + (eventNpc.z - photo.targetZ) ** 2 < pedRangeSq;
       eventNpc.root.matrixWorldAutoUpdate = eventNpc.root.visible;
       if (eventNpc.root.visible) factory.posePerson(eventNpc, 0, 0, false, false, camera.position, pedEnv);
+      for (const item of quzhouNpcActors) {
+        const dx = item.x - photo.targetX, dz = item.z - photo.targetZ;
+        item.person.root.visible = (dx * dx + dz * dz < pedRangeSq);
+        item.person.root.matrixWorldAutoUpdate = item.person.root.visible;
+        if (item.person.root.visible) factory.posePerson(item.person, 0, 0, false, false, camera.position, pedEnv);
+      }
       const showPhotoVig = Boolean(state.rest?.active && state.rest.vignette?.active);
       vignetteNpc.root.visible = showPhotoVig;
       vignetteNpc.root.matrixWorldAutoUpdate = showPhotoVig;
@@ -4547,6 +4622,7 @@
       REST_VIGNETTES, startRestVignette, stopRestVignette, toggleRestVignette, vignetteNpc,
       vignetteAudioStatus: () => audio.getVignetteAudio?.() ?? '',
       STREET_EVENTS, spawnStreetEvent, cancelStreetEvent, eventNpc, eventBeacon,
+      QUZHOU_NPCS, quzhouNpcs: quzhouNpcActors, playCompleteAudio: () => { audio.start(); audio.complete(); },
       cashText };
   }
 
