@@ -254,7 +254,7 @@
       try {
         const proto = window.location?.protocol || '';
         const host = window.location?.hostname || '';
-        return proto === 'file:' || /\.github\.io$/i.test(host);
+        return proto === 'file:' || /\.github\.io$/i.test(host) || /\/quzhou-ancient-city(?:\/|$)/i.test(window.location?.pathname || '');
       } catch {
         return false;
       }

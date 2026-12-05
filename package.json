@@ -7,6 +7,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "qa:ai": "node tools/qa_ai_guide.js",
+    "qa:npc": "node tools/qa_npc.js",
     "qa:ghpages": "node tools/qa_github_pages.js",
     "qa:vercel": "node tools/qa_vercel_api.js",
     "qa:vercel:live": "node tools/qa_vercel_api.js --live"
