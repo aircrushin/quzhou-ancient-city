@@ -868,6 +868,7 @@
     centerZ: mapFrame.top + mapFrame.height / 2,
     hoveredId: null,
     hoveredRestId: null,
+    hoveredNpcId: null,
     drag: null,
   };
   function restAmbientLabel(id) {
@@ -887,6 +888,20 @@
       }
     }
     return best ? { ...best, kind: 'restSpot' } : null;
+  }
+  function hitTestNpc(metrics, px, py, radiusPx) {
+    if (!sim || sim.state.race?.active || !sim.quzhouNpcs?.length) return null;
+    let best = null;
+    let bestDist = radiusPx;
+    for (const item of sim.quzhouNpcs) {
+      const [nx, ny] = metrics.view(item);
+      const d = Math.hypot(px - nx, py - ny);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = item;
+      }
+    }
+    return best ? { ...best.def, x: best.x, z: best.z, kind: 'npc' } : null;
   }
   function clampAtlasCenter() {
     const halfW = mapFrame.width * 0.5;
@@ -951,6 +966,11 @@
       titleFor($('atlas-tip-hint'), canTravel
         ? '点击一键传送并落座小憩（右键导航前往）'
         : '切回自由探索模式后可传送落座小憩');
+    } else if (lm.kind === 'npc') {
+      titleFor($('atlas-tip-name'), lm.npc);
+      titleFor($('atlas-tip-badge'), 'NPC · ' + lm.gameTitle);
+      titleFor($('atlas-tip-desc'), lm.place + ' · ' + lm.role);
+      titleFor($('atlas-tip-hint'), '走到此处与 NPC 对话，按 E 开始小游戏');
     } else {
       titleFor($('atlas-tip-name'), lm.name);
       titleFor($('atlas-tip-badge'), lm.badge || '古城地标');
@@ -1450,6 +1470,51 @@
             ctx.textBaseline = 'middle';
             ctx.fillText(tag, bx + tw / 2, by + th / 2 + .5 * pr);
           }
+        }
+        ctx.restore();
+      }
+    }
+    if (!sim.state.race?.active && sim.quzhouNpcs?.length) {
+      for (const item of sim.quzhouNpcs) {
+        const [nx, ny] = view(item);
+        if (nx < -20 || nx > width + 20 || ny < -20 || ny > height + 20) continue;
+        const hovered = isLarge && atlasState.hoveredNpcId === item.def.id;
+        const completed = progress.npcTasks?.completed?.includes(item.def.id);
+        const radius = isLarge ? (hovered ? 9.5 : 7.2) * pr : 4.8;
+        const accent = completed ? '#78dfbd' : '#ffbd69';
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(nx, ny, radius + (hovered ? 5.5 : 3.4) * (isLarge ? pr : 1), 0, Math.PI * 2);
+        ctx.fillStyle = completed ? 'rgba(120, 223, 189, 0.20)' : 'rgba(255, 189, 105, 0.22)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(nx, ny, radius, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.strokeStyle = '#192d2b';
+        ctx.lineWidth = (hovered ? 2.2 : 1.7) * (isLarge ? pr : 1);
+        ctx.fill();
+        ctx.stroke();
+        if (isLarge) {
+          ctx.fillStyle = '#1a302f';
+          ctx.font = '900 ' + (9.5 * pr) + 'px "Microsoft YaHei UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(item.def.icon || '人', nx, ny + .4 * pr);
+          const label = item.def.npc;
+          ctx.font = '800 ' + (10.5 * pr) + 'px "Microsoft YaHei UI", sans-serif';
+          const labelWidth = ctx.measureText(label).width + 12 * pr;
+          const labelHeight = 19 * pr;
+          const labelX = clamp(nx - labelWidth / 2, 7 * pr, width - labelWidth - 7 * pr);
+          const labelY = clamp(ny - radius - labelHeight - 6 * pr, 7 * pr, height - labelHeight - 7 * pr);
+          ctx.beginPath();
+          roundedRect(ctx, labelX, labelY, labelWidth, labelHeight, 4 * pr);
+          ctx.fillStyle = completed ? 'rgba(17, 54, 49, .94)' : 'rgba(42, 38, 25, .94)';
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.15 * pr;
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fff2d3';
+          ctx.fillText(label, labelX + labelWidth / 2, labelY + labelHeight / 2 + .5 * pr);
         }
         ctx.restore();
       }
@@ -3568,6 +3633,7 @@
     if (Atlas) {
       const pt = canvasCoordsFromEvent(event);
       let hit = hitTestRestSpot(metrics, pt.x, pt.y, (mapCollectionTab === 'rests' ? 20 : 14) * metrics.pr);
+      if (!hit) hit = hitTestNpc(metrics, pt.x, pt.y, 18 * metrics.pr);
       if (!hit) hit = Atlas.hitTestLandmark(Y, metrics.view, pt.x, pt.y, 28 * metrics.pr);
       if (!hit && sim.state.mode === 'roam' && !sim.state.race?.active && D.TAPES?.length) {
         for (const tape of D.TAPES) {
@@ -3591,21 +3657,24 @@
           hit = { id: 'lake-race-start', kind: 'lakeRaceStart' };
         }
       }
-      const nextId = hit && hit.kind !== 'tape' && hit.kind !== 'raceStart' && hit.kind !== 'lakeRaceStart' && hit.kind !== 'restSpot' ? hit.id : null;
+      const nextId = hit && hit.kind !== 'tape' && hit.kind !== 'raceStart' && hit.kind !== 'lakeRaceStart' && hit.kind !== 'restSpot' && hit.kind !== 'npc' ? hit.id : null;
       const nextRestId = hit && hit.kind === 'restSpot' ? hit.id : null;
+      const nextNpcId = hit && hit.kind === 'npc' ? hit.id : null;
       map.classList.toggle('hover-landmark', Boolean(hit));
       showAtlasTooltip(hit, event.clientX, event.clientY);
-      if (atlasState.hoveredId !== nextId || atlasState.hoveredRestId !== nextRestId) {
+      if (atlasState.hoveredId !== nextId || atlasState.hoveredRestId !== nextRestId || atlasState.hoveredNpcId !== nextNpcId) {
         atlasState.hoveredId = nextId;
         atlasState.hoveredRestId = nextRestId;
+        atlasState.hoveredNpcId = nextNpcId;
         drawMap(map, true);
       }
     }
   });
   map.addEventListener('pointerleave', () => {
-    if (atlasState.hoveredId || atlasState.hoveredRestId) {
+    if (atlasState.hoveredId || atlasState.hoveredRestId || atlasState.hoveredNpcId) {
       atlasState.hoveredId = null;
       atlasState.hoveredRestId = null;
+      atlasState.hoveredNpcId = null;
       drawMap(map, true);
     }
     map.classList.remove('hover-landmark');
@@ -3633,6 +3702,15 @@
         clampAtlasCenter();
         drawMap(map, true);
       }
+      return;
+    }
+    const npcHit = hitTestNpc(metrics, pt.x, pt.y, 22 * metrics.pr);
+    if (npcHit) {
+      atlasState.centerX = npcHit.x;
+      atlasState.centerZ = npcHit.z;
+      atlasState.zoom = Math.max(atlasState.zoom, 1.5);
+      clampAtlasCenter();
+      drawMap(map, true);
       return;
     }
     const lm = Atlas?.hitTestLandmark(Y, metrics.view, pt.x, pt.y, 30 * metrics.pr);

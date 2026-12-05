@@ -490,6 +490,7 @@ kbd {
 .map-legend i { width: 12px; height: 2px; background: var(--gold); }
 .map-legend .legend-player { width: 0; height: 0; background: transparent; border-inline: 5px solid transparent; border-bottom: 8px solid var(--paper); }
 .map-legend .legend-tape { width: 7px; height: 7px; margin-inline: 2px; background: #f185b7; transform: rotate(45deg); }
+.map-legend .legend-npc { width: 9px; height: 9px; margin-inline: 1px; border: 1px solid #20332e; border-radius: 50%; background: #ffbd69; box-shadow: 0 0 0 2px #ffbd6938; }
 .map-legend .legend-shop { width: 8px; height: 8px; margin-inline: 2px; border: 1px solid #9cdae6; background: #456372; }
 .workshop-sheet { width: min(605px, 100%); }
 .workshop-sheet h3 { margin-bottom: .44rem; font-size: .95rem; }
